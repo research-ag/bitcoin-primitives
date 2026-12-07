@@ -7,7 +7,7 @@ keywords = ["bitcoin", "spv", "header", "consensus", "transaction", "address"]
 license = "MIT"
 
 [toolchain]
-moc = "2.2.7"
+moc = "2.2.5"
 wasmtime = "51.0.0"
 pocket-ic = "16.1.0"
 
