@@ -62,6 +62,7 @@ suite(
           let mtp = Header.medianTimePast(buf);
           let r = Header.validateAgainst(
             Header.hexToBlob(chainHex[height]),
+            height,
             prevP.bits, // no retargets in first 10 blocks
             prevHash,
             mtp,
@@ -87,6 +88,7 @@ suite(
         let prevHash = Header.headerHashBlob(SHA, Header.hexToBlob(F.H_4));
         let r = Header.validateAgainst(
           mutated.toBlob(),
+          5,
           prevP.bits,
           prevHash,
           0,
@@ -103,6 +105,7 @@ suite(
         let bogusHash = Array.tabulate<Nat8>(32, func(_) = 0xaa).toBlob();
         let r = Header.validateAgainst(
           Header.hexToBlob(F.H_5),
+          5,
           prevP.bits,
           bogusHash,
           0,
@@ -121,6 +124,7 @@ suite(
         // block 1's time + 2h drift window), future-drift must reject.
         let r = Header.validateAgainst(
           Header.hexToBlob(F.H_1),
+          1,
           prevP.bits,
           prevHash,
           0, // mtp
@@ -138,12 +142,58 @@ suite(
         let h5 = parsedAt(F.H_5);
         let r = Header.validateAgainst(
           Header.hexToBlob(F.H_5),
+          5,
           prevP.bits,
           prevHash,
           h5.time, // mtp == header.time -> rejected (must be strictly >)
           FUTURE_NOW,
         );
         assert not isOk(r);
+      },
+    );
+
+    test(
+      "version floors: BIP34, BIP66, BIP65 heights",
+      func() {
+        func ok(v : Nat32, h : Nat) : Bool = isOk(Header.checkVersion(v, h));
+        // No floor before BIP34: version 1 (and even 0) is fine.
+        assert ok(1, 1) and ok(0, Header.BIP34_HEIGHT - 1);
+        assert not ok(1, Header.BIP34_HEIGHT) and ok(2, Header.BIP34_HEIGHT);
+        assert not ok(2, Header.BIP66_HEIGHT) and ok(3, Header.BIP66_HEIGHT);
+        assert not ok(3, Header.BIP65_HEIGHT) and ok(4, Header.BIP65_HEIGHT);
+        assert Header.minVersion(Header.BIP66_HEIGHT - 1) == 2;
+        assert Header.minVersion(Header.BIP65_HEIGHT - 1) == 3;
+        // Version bits (BIP9: top bits 001) are positive and pass.
+        assert ok(0x2000_0000, 900_000) and ok(0x3fff_e000, 900_000);
+        // nVersion is a signed int32: the top bit set is negative.
+        assert not ok(0x8000_0004, Header.BIP65_HEIGHT);
+        assert not ok(0xffff_ffff, Header.BIP34_HEIGHT);
+        assert ok(0x8000_0000, Header.BIP34_HEIGHT - 1);
+        assert Header.checkVersion(1, Header.BIP65_HEIGHT) == #err("bad-version(0x00000001)");
+      },
+    );
+
+    test(
+      "validateParsed applies the version floor at the given height",
+      func() {
+        // A header that passes every other rule: a zero hash meets any
+        // target, the bits are expected, the parent matches, and the time
+        // is above mtp and not in the future.
+        let prev = Array.tabulate<Nat8>(32, func(_) = 0x11).toBlob();
+        let zero = Array.tabulate<Nat8>(32, func(_) = 0).toBlob();
+        let p : Header.Parsed = {
+          version = 1;
+          prev_hash = prev;
+          merkle = zero;
+          time = 1_500_000_000;
+          bits = 0x1d00ffff;
+          nonce = 0;
+        };
+        func at(h : Nat) : Result.Result<(), Text> = Header.validateParsed(p, zero, h, 0x1d00ffff, prev, 0, FUTURE_NOW);
+        assert isOk(at(Header.BIP34_HEIGHT - 1));
+        assert at(Header.BIP34_HEIGHT) == #err("bad-version(0x00000001)");
+        assert at(Header.BIP65_HEIGHT) == #err("bad-version(0x00000001)");
+        assert isOk(Header.validateParsed({ p with version = 0x2000_0000 }, zero, Header.BIP65_HEIGHT, 0x1d00ffff, prev, 0, FUTURE_NOW));
       },
     );
   },

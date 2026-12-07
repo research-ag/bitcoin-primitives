@@ -43,6 +43,17 @@ suite(
     );
 
     test(
+      "upper clamp: huge timespan -> target grows exactly 4x",
+      func() {
+        // Below the PoW limit, so the cap doesn't hide the clamp: with the
+        // timespan clamped to 4 * TARGET_TIMESPAN the target is
+        // 0x0d3142 * 4 = 0x34c508 at the same exponent. Without the clamp
+        // it would hit the cap, 0x1d00ffff.
+        assert Header.computeRetargetNBits(1_000_000_000, 0x1c0d3142, 0) == 0x1c34c508;
+      },
+    );
+
+    test(
       "lower clamp: zero timespan -> target shrinks 4x",
       func() {
         // Use a non-POW-limit bits so the cap doesn't hide the result.

@@ -182,5 +182,26 @@ suite(
         expect.text(script(Address.MAINNET, "")).equal("null");
       },
     );
+
+    test(
+      "a custom network whose hrp can begin a Base58 address",
+      func() {
+        // hrp "m" with testnet's prefixes: P2PKH addresses begin with m or
+        // n, so some begin with the hrp. toScript falls back to Base58Check
+        // when Bech32 fails, and reads back what fromScript made.
+        let net : Address.Network = { pubkeyPrefix = 0x6f; scriptPrefix = 0xc4; hrp = "m" };
+        let p2pkh = "76a914" # H20 # "88ac";
+        let a = address(net, p2pkh);
+        assert a.startsWith(#text "m");
+        expect.text(script(net, a)).equal(p2pkh);
+        let p2wpkh = "0014" # H20;
+        let w = address(net, p2wpkh);
+        assert w.startsWith(#text "m1");
+        expect.text(script(net, w)).equal(p2wpkh);
+        // Neither Bech32 nor Base58Check: still null.
+        expect.text(script(net, "m1qqqq")).equal("null");
+        expect.text(script(net, a # "x")).equal("null");
+      },
+    );
   },
 );

@@ -84,7 +84,8 @@ suite(
   func() {
     // Reference oracle: interpret the 32-byte LE hash as a Nat and compare
     // against the target. Mirrors checkPoW, including its rejection of
-    // exp < 3 (unreachably hard targets).
+    // exp < 3 (unreachably hard targets) and, as Core, of negative targets
+    // (sign bit set, mantissa nonzero).
     func leToNat(h : Blob) : Nat {
       var acc : Nat = 0;
       var i = h.size();
@@ -93,6 +94,7 @@ suite(
     };
     func refCheck(h : Blob, bits : Nat32) : Bool {
       if (bits >> 24 < 3) return false; // exp < 3 -> rejected
+      if ((bits & 0x0080_0000) != 0 and (bits & 0x007f_ffff) != 0) return false; // negative
       let t = Header.nBitsToTarget(bits);
       if (t == 0 or t > Header.POW_LIMIT_TARGET) return false;
       leToNat(h) <= t;
@@ -142,8 +144,21 @@ suite(
         agree(zero, 0x1e00_0100); // exp 0x1e, mant > 0xff -> out of range
         agree(zero, 0x1f00_0001); // exp 0x1f -> out of range
         agree(zero, 0x1800_0000); // mant == 0 -> target 0 -> out of range
-        agree(zero, 0x1880_0001); // sign bit set: masked like nBitsToTarget
+        agree(zero, 0x1880_0001); // sign bit set: negative target -> out of range
         agree(mkHash([(20, 1)]), 0x1880_0001);
+        agree(zero, 0x1d80_ffff); // negative, magnitude the PoW limit
+        agree(zero, 0x1880_0000); // sign bit, mantissa 0: target 0 -> out of range
+      },
+    );
+    test(
+      "a negative target is rejected (Core's fNegative)",
+      func() {
+        // An all-zero hash fits any target's magnitude; the sign bit alone
+        // makes these fail, as in Core's CheckProofOfWork.
+        assert isOk(Header.checkPoW(mkHash([]), 0x1d00_ffff));
+        assert not isOk(Header.checkPoW(mkHash([]), 0x1d80_ffff));
+        assert isOk(Header.checkPoW(mkHash([]), 0x1800_0001));
+        assert not isOk(Header.checkPoW(mkHash([]), 0x1880_0001));
       },
     );
     test(

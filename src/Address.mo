@@ -50,6 +50,13 @@ module {
   //   - a string that starts with the network's hrp, in either case, is
   //     read as Bech32/Bech32m (`Bech32.decodeSegwit`), all others as
   //     Base58Check;
+  //   - if the Bech32 reading fails, the string is read as Base58Check
+  //     too. Core doesn't do this, but nothing changes on MAINNET, TESTNET
+  //     and REGTEST: their Base58 addresses begin with 1, 3, m, n or 2,
+  //     never with their hrp. It matters on a custom network whose hrp can
+  //     begin one of its Base58 addresses (say hrp "m" with P2PKH prefix
+  //     0x6f): there `toScript` still reads every address `fromScript`
+  //     makes;
   //   - a Base58Check payload must be 21 bytes, the network's P2PKH or
   //     P2SH version byte and a 20-byte hash.
   // Bech32 strings may be all uppercase, not mixed. Strings longer than 90
@@ -68,8 +75,10 @@ module {
       i += 1;
     };
     if (isBech32) {
-      let ?(version, program) = Bech32.decodeSegwit(network.hrp, address) else return null;
-      return ?Script.witness(version, program);
+      switch (Bech32.decodeSegwit(network.hrp, address)) {
+        case (?(version, program)) return ?Script.witness(version, program);
+        case null {}; // not Bech32: try Base58Check (see above)
+      };
     };
     let ?payload = Base58.decodeCheck(address) else return null;
     if (payload.size() != 21) return null;

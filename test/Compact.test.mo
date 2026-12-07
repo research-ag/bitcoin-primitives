@@ -42,6 +42,23 @@ suite(
     );
 
     test(
+      "chainWork: 2^256 / (target + 1), zero for zero and negative targets",
+      func() {
+        // The PoW limit's work: 0x100010001 (Core's GetBlockProof for
+        // 0x1d00ffff; chainwork of the genesis block).
+        assert Header.chainWork(0x1d00ffff) == 0x1_0001_0001;
+        assert Header.chainWork(0x1d00ffff) == Header.TWO_POW_256 / (Header.POW_LIMIT_TARGET + 1);
+        // Negative targets (sign bit with a nonzero mantissa) earn nothing.
+        assert Header.chainWork(0x1d80ffff) == 0;
+        assert Header.chainWork(0x1880_0001) == 0;
+        // Zero targets earn nothing, sign bit or not.
+        assert Header.chainWork(0x1d000000) == 0;
+        assert Header.chainWork(0x1d800000) == 0;
+        assert Header.chainWork(0) == 0;
+      },
+    );
+
+    test(
       "mantissa-overflow normalization",
       func() {
         // Choose a target that, when expressed at exponent N, has a top byte

@@ -9,7 +9,8 @@ module is pure (no state, no storage), so it fits any canister layout.
 - **Block headers** (`Header`): parsing of the 80-byte header and its
   fields, double-SHA256 hashing, and the consensus rules: proof of work,
   compact difficulty (nBits ↔ target), chain work, the 2016-block retarget,
-  median-time-past (MTP) and the future-drift limit.
+  median-time-past (MTP), the future-drift limit and the version floors of
+  BIP34, BIP66 and BIP65. The constants are mainnet's.
 - **Transactions** (`Tx`): BIP144 (segwit) and legacy parsing by Bitcoin
   Core's rules, txid and wtxid, sizes and weight, CompactSize, and a cheap
   scan that counts inputs and outputs without allocating.
@@ -60,7 +61,7 @@ import Tx "mo:bitcoin-primitives/Tx";
 let sha = Sha256.new(#sha256); // one engine, reuse it
 let parsed = Header.parseHeader(raw80);
 let hash = Header.headerHashBlob(sha, raw80);
-let ok = Header.validateAgainst(raw80, expectedBits, prevHash, mtp, now);
+let ok = Header.validateAgainst(raw80, height, expectedBits, prevHash, mtp, now);
 
 switch (Tx.parse(rawTx)) {
   case (#ok tx) { let id = Tx.txid(sha, rawTx, tx) };
