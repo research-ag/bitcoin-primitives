@@ -19,6 +19,8 @@ module is pure (no state, no storage), so it fits any canister layout.
 - **Addresses** (`Address`, `Base58`, `Bech32`): Base58Check and Bech32(m)
   encoding and decoding (BIP173, BIP350), and output script ↔ address for
   mainnet, testnet, signet and regtest.
+- **Merkle proofs** (`MerkleBlock`): `encode`, bitcoind's merkleblock
+  (CMerkleBlock, BIP37) for one transaction, as `gettxoutproof` returns it.
 - `Bytes`: little-endian byte helpers the other modules use, public because
   consumers that store raw headers reuse them.
 
@@ -26,8 +28,12 @@ Disassembly (`Script.asm`) and addresses (`Address.fromScript`) follow
 rust-bitcoin 0.32.8 byte for byte, as Esplora returns them, and are tested
 against rust-bitcoin's own vectors.
 
-Merkle roots are not here: see research-ag's `merkle` package
-([research-ag/mmr](https://github.com/research-ag/mmr)), module `Bitcoin`.
+Merkle trees are not built here: see research-ag's `merkle` package
+([research-ag/mmr](https://github.com/research-ag/mmr)), module `Bitcoin`
+(roots, trees, the CVE-2012-2459 check). `MerkleBlock.encode` takes the
+tree as its `Bitcoin.merkleTree` builds it. Esplora's `scriptpubkey_type`
+names (formerly `Script.esploraType`) are in block-explorer's `esplora`
+package.
 
 ## How it differs from `bitcoin`
 
