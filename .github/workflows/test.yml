@@ -1,0 +1,43 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a PR supersedes the run on its previous head; runs on main
+# are never cancelled.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: mops test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Installs the mops CLI and caches ~/.cache/mops (packages and the
+      # toolchain), keyed on mops.toml. The toolchain itself (moc, wasmtime)
+      # comes from [toolchain] in mops.toml.
+      - name: Install mops
+        uses: caffeinelabs/setup-mops@v1
+
+      - name: Install dependencies
+        run: mops install
+
+      - name: Show toolchain versions
+        run: |
+          mops --version
+          "$(mops toolchain bin moc)" --version
+          "$(mops toolchain bin wasmtime)" --version
+
+      - name: Test
+        run: mops test
