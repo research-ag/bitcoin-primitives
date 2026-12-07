@@ -1,5 +1,5 @@
 // Generic hex encode/decode — nothing Bitcoin-specific.
-// Internal to the `btc` package; not part of its public API.
+// Internal to the `bitcoin-primitives` package; not part of its public API.
 
 import Blob "mo:core/Blob";
 import Char "mo:core/Char";

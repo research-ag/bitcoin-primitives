@@ -1,115 +1,88 @@
-# btc
+# bitcoin-primitives
 
-Bitcoin primitives for Motoko. Everything needed to handle block headers and
-verify data against them, and to read transactions, output scripts and
-addresses — with no opinion about how you store anything. All modules are
-pure: no state.
+Parsing and checking what is on the Bitcoin chain, in Motoko: block headers
+and their consensus rules, transactions, output scripts and addresses. Every
+module is pure (no state, no storage), so it fits any canister layout.
 
-## Modules
+## What it holds
 
-### `Header`
+- **Block headers** (`Header`): parsing of the 80-byte header and its
+  fields, double-SHA256 hashing, and the consensus rules: proof of work,
+  compact difficulty (nBits ↔ target), chain work, the 2016-block retarget,
+  median-time-past (MTP) and the future-drift limit.
+- **Transactions** (`Tx`): BIP144 (segwit) and legacy parsing by Bitcoin
+  Core's rules, txid and wtxid, sizes and weight, CompactSize, and a cheap
+  scan that counts inputs and outputs without allocating.
+- **Output scripts** (`Script`): the standard templates (P2PK, P2PKH, P2SH,
+  P2WPKH, P2WSH, P2TR, witness programs), `isUnspendable` (Core's
+  `IsUnspendable`, the rule for what enters the UTXO set), and disassembly.
+- **Addresses** (`Address`, `Base58`, `Bech32`): Base58Check and Bech32(m)
+  encoding and decoding (BIP173, BIP350), and output script ↔ address for
+  mainnet, testnet, signet and regtest.
+- `Bytes`: little-endian byte helpers the other modules use, public because
+  consumers that store raw headers reuse them.
 
-- **Wire format**: `parseHeader : Blob -> ?Parsed` for raw 80-byte headers,
-  plus zero-allocation field accessors straight off the blob
-  (`versionOf`, `timeOf`, `bitsOf`, `nonceOf`).
-- **Hashing**: `headerHashBlob(digest, raw)` — double-SHA256 on a
-  caller-provided `mo:sha2` engine. Threading one long-lived engine avoids
-  the ~3.3 KB Digest construction per hash.
-- **Compact difficulty**: `nBitsToTarget`, `targetToNBits`,
-  `chainWork` (= floor(2^256 / (target + 1))).
-- **Consensus rules**: `checkPoW` (operates directly on the compact nBits
-  encoding — no target bignum is computed and nothing allocates),
-  `checkBits`, `checkMTP`, `checkFutureDrift`, `checkContinuity`, and the
-  combined `validateParsed` / `validateAgainst`.
-- **Context math**: `medianTimePast` (the 11-timestamp median) and
-  `computeRetargetNBits` (the 2016-block difficulty retarget, Satoshi
-  off-by-one included).
-- **Constants**: `RETARGET_INTERVAL`, `TARGET_TIMESPAN`, `POW_LIMIT_NBITS`,
-  `POW_LIMIT_TARGET`, `GENESIS_HEADER_HEX`, …
-- **Byte/hex utilities**: `hexToBlob`, `bytesToHex` (chunked, not
-  per-char), `reverse32` (internal LE <-> display BE), `leBytesToNat`.
+Disassembly (`Script.asm`) and addresses (`Address.fromScript`) follow
+rust-bitcoin 0.32.8 byte for byte, as Esplora returns them, and are tested
+against rust-bitcoin's own vectors.
 
-### `Tx`
+Merkle roots are not here: see research-ag's `merkle` package
+([research-ag/mmr](https://github.com/research-ag/mmr)), module `Bitcoin`.
 
-- **Parsing**: `parse : Blob -> Result<Tx, Text>` for a raw transaction,
-  BIP144 (with witness) or legacy, by Bitcoin Core's rules: non-minimal
-  CompactSize, counts or lengths above `MAX_SIZE` (2^25), truncation and
-  trailing bytes are errors; a marker with any flag but 01, and a witness
-  flag with only empty witnesses ("superfluous witness record"), too. A
-  `Tx` carries version, inputs, outputs, witness stacks, locktime, and the
-  sizes: `size`, `strippedSize`, `weight`, `vsize`, and `outputsEnd`.
-- **Cheap walk**: `scanHead` counts inputs and outputs and finds where the
-  outputs end, without allocating; it reads only that far, so a prefix
-  will do. Meant for `inspect_message`-style limits on large transactions.
-- **Hashes**: `txid(digest, raw, tx)` hashes the ranges of the
-  serialization without witness (`strippedRanges`) in place; `wtxid`.
-- **CompactSize**: `readCompactSize` (Core's `ReadCompactSize`),
-  `compactSizeBytes`.
-- `isCoinbase`.
+## How it differs from `bitcoin`
 
-### `Script`
+The mops package `bitcoin`
+([caffeinelabs/motoko-bitcoin](https://github.com/caffeinelabs/motoko-bitcoin))
+is for *making* transactions: keys, ECDSA, BIP32 derivation, and building
+outputs and transactions to sign. `bitcoin-primitives` is for *reading and
+checking* the chain: it validates headers against the consensus rules,
+parses transactions as Core does, and classifies and disassembles scripts.
+It has no keys and does no signing.
 
-- **UTXO-set rule**: `isUnspendable`, Core's `IsUnspendable` exactly
-  (OP_RETURN first, or over `MAX_SCRIPT_SIZE` = 10,000 bytes).
-- **Templates** (byte patterns, no key checks): `isP2pkh`, `isP2sh`,
-  `isP2wpkh`, `isP2wsh`, `isP2tr`, `isP2pkCompressed`; `witnessProgram`
-  (Core's `IsWitnessProgram`); builders `p2pkh`, `p2sh`, `witness`, `p2pk`.
-- **Disassembly**: `asm`, byte for byte Esplora's `scriptpubkey_asm`
-  (rust-bitcoin 0.32's formatter, truncated pushes included).
-- **Esplora's type names**: `esploraType`, Esplora's `scriptpubkey_type`
-  ("empty", "op_return", "p2pk", "p2pkh", "p2sh", "v0_p2wpkh", "v0_p2wsh",
-  "v1_p2tr", "unknown"); `isP2pk` is its P2PK test (any 33- or 65-byte
-  push, then OP_CHECKSIG).
+## Usage
 
-### `Address`, `Base58`, `Bech32`
-
-- `Address.fromScript(network, script)`: Esplora's `scriptpubkey_address`
-  (P2PKH, P2SH, witness programs; null for P2PK, bare multisig and the
-  rest). `Address.toScript(network, address)`: Core's `DecodeDestination`.
-  `Network` holds the prefixes; `MAINNET`, `TESTNET` (also testnet4 and
-  signet) and `REGTEST`.
-- `Base58`: `encode`, `decode`, `encodeCheck`, `decodeCheck` (Core's
-  algorithm; no whitespace skipping, as in rust-bitcoin).
-- `Bech32`: `encode`, `decode` (Bech32 and Bech32m), `convertBits`,
-  `encodeSegwit`, `decodeSegwit` (BIP173, BIP350).
-
-Merkle roots are not in this package: the block explorer uses the `mmr`
-package for them (`mo:mmr/Bitcoin`: roots, the CVE-2012-2459 check, chunked
-verification).
-
-## Public API
-
-`Header`, `Tx`, `Script`, `Address`, `Base58`, `Bech32` and `Bytes` are
-the public surface. `Bytes` holds generic little-endian byte helpers
-(`readLE16`, `readLE32`, `readLE64`, `writeLE32`, `slice32`, `slice`,
-`concat`) — public because consumers that mirror raw headers in their own
-storage reuse them. `src/internal/` (`Hex`) holds generic helpers used only by the
-implementation — not part of the package API; don't import it directly.
-
-## Conventions
-
-All 32-byte hashes are in Bitcoin's *internal* little-endian order (natural
-sha256d output). Big-endian display hex only at the edges, via
-`reverse32` + `bytesToHex`.
-
-## Performance notes
-
-Written for hot canister paths: byte-level Blob indexing throughout (no
-`toArray` round trips), bignum limb splits without division
-(`Nat64.fromIntWrap` + `Prim.shiftRight`), and a PoW check that never
-leaves fixed-width arithmetic. Measured with `Prim.rts_total_allocation`;
-see the test suite.
-
-```
-mops add btc
+```toml
+[dependencies]
+bitcoin-primitives = "0.1.0"
 ```
 
 ```motoko
 import Sha256 "mo:sha2/Sha256";
-import Header "mo:btc/Header";
+import Header "mo:bitcoin-primitives/Header";
+import Tx "mo:bitcoin-primitives/Tx";
 
-let sha = Sha256.Digest(#sha256);            // one engine, reuse forever
+let sha = Sha256.new(#sha256); // one engine, reuse it
 let parsed = Header.parseHeader(raw80);
 let hash = Header.headerHashBlob(sha, raw80);
 let ok = Header.validateAgainst(raw80, expectedBits, prevHash, mtp, now);
+
+switch (Tx.parse(rawTx)) {
+  case (#ok tx) { let id = Tx.txid(sha, rawTx, tx) };
+  case (#err msg) {};
+};
 ```
+
+`src/internal/` is not part of the API; don't import it.
+
+## Conventions
+
+32-byte hashes are in Bitcoin's internal byte order (the sha256d output,
+little endian). Convert to the big-endian display hex only at the edges,
+with `Header.reverse32` and `Header.bytesToHex`.
+
+The code is written for hot canister paths: it indexes Blobs byte by byte,
+keeps the proof-of-work check in fixed-width arithmetic, and avoids
+allocation where it can. The tests measure allocation with
+`Prim.rts_total_allocation`.
+
+## Development
+
+```sh
+mops install
+mops test
+mops bench
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

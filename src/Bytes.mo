@@ -1,6 +1,7 @@
 // Generic byte / little-endian helpers — nothing Bitcoin-specific, but a
-// public part of the `btc` package API: consumers that mirror raw headers in
-// their own storage (e.g. a block-explorer's value layout) reuse these.
+// public part of the `bitcoin-primitives` package API: consumers that mirror
+// raw headers in their own storage (e.g. a block-explorer's value layout)
+// reuse these.
 
 import Array "mo:core/Array";
 import Blob "mo:core/Blob";

@@ -1,0 +1,15 @@
+.mops/
+.tmp/
+.vessel/
+.dfx/
+.icp/
+.agents/
+.claude/
+*.wasm
+mops.lock
+package-set.dhall
+vessel.dhall
+node_modules/
+package.json
+package-lock.json
+skills-lock.json
