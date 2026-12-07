@@ -33,8 +33,8 @@ Merkle trees are not built here: see research-ag's `merkle` package
 ([research-ag/mmr](https://github.com/research-ag/mmr)), module `Bitcoin`
 (roots, trees, the CVE-2012-2459 check). `MerkleBlock.encode` takes the
 tree as its `Bitcoin.merkleTree` builds it. Esplora's `scriptpubkey_type`
-names (formerly `Script.esploraType`) are in block-explorer's `esplora`
-package.
+names (formerly `Script.esploraType`) are in the `esplora` package
+([research-ag/esplora](https://github.com/research-ag/esplora)).
 
 ## How it differs from `bitcoin`
 
@@ -48,9 +48,17 @@ It has no keys and does no signing.
 
 ## Usage
 
+The package is not on the mops registry. Depend on it by URL, pinned to a
+commit, and list its dependencies too: mops does not install the
+dependencies of a GitHub dependency. Replace `<commit>` with the full hash
+of a commit on `main`; `git ls-remote
+https://github.com/research-ag/bitcoin-primitives main` prints the latest.
+
 ```toml
 [dependencies]
-bitcoin-primitives = "0.1.0"
+core = "2.7.2"
+bitcoin-primitives = "https://github.com/research-ag/bitcoin-primitives#main@<commit>"
+sha2 = "0.3.3"
 ```
 
 ```motoko
