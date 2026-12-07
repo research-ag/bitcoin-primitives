@@ -27,6 +27,13 @@ module {
   public let MAX_FUTURE_SECS : Int = 7_200; // 2 * 60 * 60
   public let POW_LIMIT_NBITS : Nat32 = 0x1d00ffff;
 
+  // Heights from which a header's version must be at least 2 (BIP34), 3
+  // (BIP66) and 4 (BIP65): Core's chainparams.cpp, BIP34Height,
+  // BIP66Height and BIP65Height.
+  public let BIP34_HEIGHT : Nat = 227_931;
+  public let BIP66_HEIGHT : Nat = 363_725;
+  public let BIP65_HEIGHT : Nat = 388_381;
+
   // Genesis header (height 0) on Bitcoin mainnet, raw 80 bytes hex.
   public let GENESIS_HEADER_HEX : Text = "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c";
 
@@ -133,9 +140,12 @@ module {
   public let TWO_POW_256 : Nat = 0x1_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000;
 
   // Per-block chainwork = floor(2^256 / (target + 1)) (Bitcoin Core formula).
+  // Zero, as Core's GetBlockProof, for a zero target and for a negative one:
+  // the sign bit (0x00800000) set with a nonzero mantissa. (An overflowing
+  // target, >= 2^256, gives zero by the formula.)
   public func chainWork(bits : Nat32) : Nat {
     let t = nBitsToTarget(bits);
-    if (t == 0) 0 else TWO_POW_256 / (t + 1);
+    if (t == 0 or (bits & 0x0080_0000) != 0) 0 else TWO_POW_256 / (t + 1);
   };
 
   // ---------------------------------------------------------------------
@@ -196,9 +206,9 @@ module {
   // bytes below. hash <= target iff the high bytes are zero and the window,
   // read as a number, is < mant — or == mant with all lower bytes zero.
   //
-  // Semantics mirror the old nBitsToTarget-based check exactly:
-  //  - the sign bit (0x00800000) is masked off, like nBitsToTarget;
-  //  - "nBits out of range" iff target == 0 (mant == 0) or target >
+  // Semantics are Core's CheckProofOfWork:
+  //  - "nBits out of range" iff target == 0 (mant == 0), the target is
+  //    negative (sign bit 0x00800000 set, mant != 0), or target >
   //    POW_LIMIT_TARGET (= 0xffff * 256^26). The encoding is not canonical,
   //    so the limit check is per (exp, mant): exceeded iff
   //    (exp == 0x1d and mant > 0xffff) or (exp == 0x1e and mant > 0xff)
@@ -210,6 +220,7 @@ module {
     let exp = Nat32.toNat(bits >> 24);
     let mant = bits & 0x007f_ffff;
     if (mant == 0) return #err("nBits out of range"); // target == 0
+    if ((bits & 0x0080_0000) != 0) return #err("nBits out of range"); // negative target
     if (exp >= 0x1f or (exp == 0x1e and mant > 0xff) or (exp == 0x1d and mant > 0xffff)) {
       return #err("nBits out of range"); // target > POW_LIMIT_TARGET
     };
@@ -256,17 +267,42 @@ module {
     if (parsedTime.toNat().toInt() <= nowSecs + MAX_FUTURE_SECS) #ok() else #err("timestamp too far in the future");
   };
 
+  // The lowest version a header at `height` may have: 4 from BIP65_HEIGHT,
+  // 3 from BIP66_HEIGHT, 2 from BIP34_HEIGHT, and no floor below that.
+  public func minVersion(height : Nat) : Nat32 {
+    if (height >= BIP65_HEIGHT) 4
+    else if (height >= BIP66_HEIGHT) 3
+    else if (height >= BIP34_HEIGHT) 2
+    else 0;
+  };
+
+  // Core's "bad-version" rule (ContextualCheckBlockHeader): the header at
+  // `height` must have at least `minVersion(height)`. Core's nVersion is a
+  // signed int32, so a version with the top bit set is negative and below
+  // every floor.
+  public func checkVersion(version : Nat32, height : Nat) : Result.Result<(), Text> {
+    let floor = minVersion(height);
+    if (floor == 0 or (version < 0x8000_0000 and version >= floor)) #ok() else #err(
+      "bad-version(0x" # Hex.encodeNat32(version) # ")"
+    );
+  };
+
   // Full per-header validation against a prepared context.  The caller
-  // gathers the ancestor data; this function applies all five rules.
+  // gathers the ancestor data; this function applies all six rules:
+  // continuity, bits, proof of work, median-time-past, future drift and
+  // the version floor.
   //
-  // `expectedBits` is precomputed by the caller (either prev.bits, or
-  // computeRetargetNBits at a 2016-boundary). Takes the already-parsed
-  // header and its already-computed hash, so hot callers don't parse or
-  // sha256d the same header twice. The PoW check works on the compact bits
-  // directly — no target is computed anywhere on this path.
+  // `height` is the height of the header being validated (its parent's
+  // height + 1). `expectedBits` is precomputed by the caller (either
+  // prev.bits, or computeRetargetNBits at a 2016-boundary). Takes the
+  // already-parsed header and its already-computed hash, so hot callers
+  // don't parse or sha256d the same header twice. The PoW check works on
+  // the compact bits directly — no target is computed anywhere on this
+  // path.
   public func validateParsed(
     parsed : Parsed,
     headerHashLE : Blob,
+    height : Nat,
     expectedBits : Nat32,
     prevHashLE : Blob,
     mtp : Nat32,
@@ -292,6 +328,10 @@ module {
       case (#err msg) return #err(msg);
       case (#ok()) {};
     };
+    switch (checkVersion(parsed.version, height)) {
+      case (#err msg) return #err(msg);
+      case (#ok()) {};
+    };
     #ok();
   };
 
@@ -299,6 +339,7 @@ module {
   // raw header (parses and hashes it first).
   public func validateAgainst(
     header : Blob,
+    height : Nat,
     expectedBits : Nat32,
     prevHashLE : Blob,
     mtp : Nat32,
@@ -309,7 +350,7 @@ module {
       case (?p) p;
       case null return #err("could not parse header");
     };
-    validateParsed(parsed, headerHashBlob(Sha256.new(#sha256), header), expectedBits, prevHashLE, mtp, nowSecs);
+    validateParsed(parsed, headerHashBlob(Sha256.new(#sha256), header), height, expectedBits, prevHashLE, mtp, nowSecs);
   };
 
 };
