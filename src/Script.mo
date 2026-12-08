@@ -90,12 +90,19 @@ module {
   // Version 0 programs other than 20 or 32 bytes are witness programs too,
   // unspendable ones; they have no address.
   public func witnessProgram(s : Blob) : ?(Nat8, Blob) {
+    let ?version = witnessVersion(s) else return null;
+    ?(version, Bytes.slice(s, 2, s.size() - 2 : Nat));
+  };
+
+  // The version of a witness program (`witnessProgram`) without copying
+  // the program out: it is the script from byte 2.
+  public func witnessVersion(s : Blob) : ?Nat8 {
     let n = s.size();
     if (n < 4 or n > 42) return null;
     let op = s[0];
     if (op != OP_0 and (op < OP_1 or op > OP_16)) return null;
     if (s[1].toNat() + 2 != n) return null;
-    ?(if (op == OP_0) 0 else op - 0x50, Bytes.slice(s, 2, n - 2 : Nat));
+    ?(if (op == OP_0) 0 else op - 0x50);
   };
 
   // ---------------------------------------------------------------------

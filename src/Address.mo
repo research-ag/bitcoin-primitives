@@ -40,9 +40,10 @@ module {
     if (Script.isP2sh(script)) {
       return ?Base58.encodeCheck(Bytes.concat([[network.scriptPrefix].toBlob(), Bytes.slice(script, 2, 20)]));
     };
-    let ?(version, program) = Script.witnessProgram(script) else return null;
-    if (version == 0 and program.size() != 20 and program.size() != 32) return null;
-    ?Bech32.encodeSegwit(network.hrp, version, program);
+    let ?version = Script.witnessVersion(script) else return null;
+    let length = script.size() - 2 : Nat; // the program, from byte 2
+    if (version == 0 and length != 20 and length != 32) return null;
+    ?Bech32.encodeSegwitSlice(network.hrp, version, script, 2, length);
   };
 
   // The output script of an address on `network`, or null if it isn't
@@ -75,8 +76,8 @@ module {
       i += 1;
     };
     if (isBech32) {
-      switch (Bech32.decodeSegwit(network.hrp, address)) {
-        case (?(version, program)) return ?Script.witness(version, program);
+      switch (Bech32.decodeSegwitScript(network.hrp, address)) {
+        case (?script) return ?script;
         case null {}; // not Bech32: try Base58Check (see above)
       };
     };
