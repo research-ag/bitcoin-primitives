@@ -13,7 +13,8 @@ pocket-ic = "15.0.0"
 
 [dependencies]
 core = "2.7.2"
-sha2 = "0.3.3"
+sha2 = "0.4.0"
+bitcoin = "0.3.1"
 
 [dev-dependencies]
 test = "2.1.2"

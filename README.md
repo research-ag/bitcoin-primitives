@@ -1,7 +1,8 @@
 # bitcoin-primitives
 
 Parsing and checking what is on the Bitcoin chain, in Motoko: block headers
-and their consensus rules, transactions, output scripts and addresses. Every
+and their consensus rules, transactions, output scripts and addresses, and
+the script interpreter with its signature hashes and signature checks. Every
 module is pure (no state, no storage), so it fits any canister layout.
 
 ## What it holds
@@ -23,6 +24,19 @@ module is pure (no state, no storage), so it fits any canister layout.
   mainnet, testnet, signet and regtest.
 - **Merkle proofs** (`MerkleBlock`): `encode`, bitcoind's merkleblock
   (CMerkleBlock, BIP37) for one transaction, as `gettxoutproof` returns it.
+- **Scripts and signatures** (`Interpreter`, `Sighash`, `Check`,
+  `Secp256k1`): Bitcoin Core v31.3's script interpreter with all its
+  script flags, and the legacy, BIP143 and BIP341/342 signature hashes,
+  each transaction's shared hashes computed once. The interpreter
+  *collects* signature checks instead of verifying them: it takes an empty
+  signature as a failed check, as Core does, and records every other one
+  (`Check`: a key, a signature hash and a signature; a legacy
+  `CHECKMULTISIG` as one unit; a taproot script path's commitment), so a
+  caller can verify them elsewhere, in a batch. Under NULLFAIL (standard;
+  consensus in tapscript) a script then passes if and only if every
+  collected check does. `Check.verify` verifies one in Motoko: ECDSA as
+  Core's `CPubKey::Verify` (lax DER, S normalized) and BIP340 Schnorr,
+  about 50M instructions each.
 - `Bytes`: little-endian byte helpers the other modules use, public because
   consumers that store raw headers reuse them.
 
@@ -44,8 +58,9 @@ The mops package `bitcoin`
 is for *making* transactions: keys, ECDSA, BIP32 derivation, and building
 outputs and transactions to sign. `bitcoin-primitives` is for *reading and
 checking* the chain: it validates headers against the consensus rules,
-parses transactions as Core does, and classifies and disassembles scripts.
-It has no keys and does no signing.
+parses transactions as Core does, classifies and disassembles scripts, and
+runs them. It verifies signatures, on `bitcoin`'s field arithmetic
+(`mo:bitcoin/ec`), but it has no keys and does no signing.
 
 ## Usage
 
@@ -59,7 +74,8 @@ https://github.com/research-ag/bitcoin-primitives main` prints the latest.
 [dependencies]
 core = "2.7.2"
 bitcoin-primitives = "https://github.com/research-ag/bitcoin-primitives#main@<commit>"
-sha2 = "0.3.3"
+sha2 = "0.4.0"
+bitcoin = "0.3.1"
 ```
 
 ```motoko
@@ -97,6 +113,31 @@ allocation where it can. The tests measure allocation with
 mops install
 mops test
 mops bench
+```
+
+The interpreter's tests (`test/Interpreter.test.mo`) run Bitcoin Core's
+`script_tests.json`, `tx_valid.json`, `tx_invalid.json` and
+`sighash.json`, and the BIP340 and BIP341 vectors, from
+`test/fixtures/ScriptVectors.mo`. To regenerate it from a Core checkout and
+BIP340's `test-vectors.csv`:
+
+```sh
+python3 scripts/script-vectors.py CORE_DIR BIP340_CSV > test/fixtures/ScriptVectors.mo
+```
+
+A vector that is valid only because a non-empty signature fails doesn't
+fit the collecting rule; the test lists those, by index.
+
+`scripts/` also checks mainnet blocks: `stage-block.py` turns a block from
+`bitcoin-cli getblock <hash> 3` (with its prevouts) into
+`scripts/.blocks/Block.mo` (not checked in), and `dump-blocks.mo` runs
+every input, verifies its checks and dumps them for a cross-check with
+another verifier; `dump-checks.mo` does the same for the vectors' checks.
+
+```sh
+python3 scripts/stage-block.py block.json.gz > scripts/.blocks/Block.mo
+$(mops toolchain bin moc) $(mops sources) -wasi-system-api -o blocks.wasm scripts/dump-blocks.mo
+$(mops toolchain bin wasmtime) blocks.wasm > checks.txt
 ```
 
 ## License

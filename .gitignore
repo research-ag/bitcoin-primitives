@@ -13,3 +13,6 @@ node_modules/
 package.json
 package-lock.json
 skills-lock.json
+
+# Staged mainnet blocks (scripts/stage-block.py): never checked in.
+scripts/.blocks/
