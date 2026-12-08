@@ -6,8 +6,10 @@
 // into the output while running the checksum, five bytes (eight
 // characters) a step, take the polymod state of the common hrps from
 // constants, and look characters and values up in Nat64 words rather than
-// Blobs. Counters are Nat32 and the polymod state is a Nat64: in Motoko a
-// Nat addition or comparison costs several times as much.
+// Blobs. Counters are Nat32: in Motoko a Nat addition or comparison costs
+// several times as much. The polymod state is a Nat32, which is cheaper to
+// pass to and from `step` than a Nat64, and a Nat64 where the step runs
+// inline.
 
 import Array "mo:core/Array";
 import Blob "mo:core/Blob";
@@ -51,16 +53,16 @@ module {
   let VALUES7 : Nat64 = 0x8080_8080_8002_0406; // x y z - - - - -
 
   // The polymod state after the expanded hrps "bc", "tb" and "bcrt".
-  let STATE_BC : Nat64 = 0x231_8043;
-  let STATE_TB : Nat64 = 0x231_8282;
-  let STATE_BCRT : Nat64 = 0x1775_e10d;
+  let STATE_BC : Nat32 = 0x231_8043;
+  let STATE_TB : Nat32 = 0x231_8282;
+  let STATE_BCRT : Nat32 = 0x1775_e10d;
 
   // hrpState's results for an invalid hrp; a state is under 2^30.
-  let BAD_LENGTH : Nat64 = 0x1_0000_0000;
-  let BAD_CHARACTER : Nat64 = 0x2_0000_0000;
+  let BAD_LENGTH : Nat32 = 0x4000_0000;
+  let BAD_CHARACTER : Nat32 = 0x8000_0000;
 
   // The constant the checksum polymod must leave (BIP350).
-  func constant(e : Encoding) : Nat64 {
+  func constant(e : Encoding) : Nat32 {
     switch (e) {
       case (#bech32) 1;
       case (#bech32m) 0x2bc8_30a3;
@@ -71,10 +73,12 @@ module {
 
   func n8(x : Nat64) : Nat8 = x.toNat32().toNat16().toNat8();
 
+  func n32(b : Nat8) : Nat32 = b.toNat16().toNat32();
+
   // One step of BIP173's `bech32_polymod`. putChecksum and the loops over
   // the program in encodeSegwit and decodeSegwit repeat it inline: a call
-  // costs about half as much as the step.
-  func step(chk : Nat64, v : Nat64) : Nat64 {
+  // adds about a third.
+  func step(chk : Nat32, v : Nat32) : Nat32 {
     let b = chk >> 25;
     var c = ((chk & 0x1ff_ffff) << 5) ^ v;
     if (b & 1 != 0) c ^= 0x3b6a_57b2;
@@ -109,7 +113,7 @@ module {
   // then the low five bits of each). BAD_LENGTH unless `h` has 1 to 83
   // characters, BAD_CHARACTER unless they are of codes 33 to 126 and not
   // uppercase.
-  func hrpState(h : Blob) : Nat64 {
+  func hrpState(h : Blob) : Nat32 {
     let n = h.size();
     if (n == 2) {
       let c0 = h[0];
@@ -118,19 +122,19 @@ module {
       if (c0 == 0x74 and c1 == 0x62) return STATE_TB;
     } else if (n == 4 and h == ("bcrt" : Blob)) return STATE_BCRT;
     if (n < 1 or n > 83) return BAD_LENGTH;
-    let n32 = n.toNat32();
-    var chk : Nat64 = 1;
+    let end = n.toNat32();
+    var chk : Nat32 = 1;
     var i : Nat32 = 0;
-    while (i < n32) {
+    while (i < end) {
       let c = h[i.toNat()];
       if (c < 33 or c > 126 or (c >= 0x41 and c <= 0x5a)) return BAD_CHARACTER;
-      chk := step(chk, n64(c >> 5));
+      chk := step(chk, n32(c >> 5));
       i +%= 1;
     };
     chk := step(chk, 0);
     i := 0;
-    while (i < n32) {
-      chk := step(chk, n64(h[i.toNat()] & 31));
+    while (i < end) {
+      chk := step(chk, n32(h[i.toNat()] & 31));
       i +%= 1;
     };
     chk;
@@ -163,7 +167,7 @@ module {
       if (b & 16 != 0) c ^= 0x2a14_62b3;
       k +%= 1;
     };
-    c ^= constant(encoding);
+    c ^= constant(encoding).toNat64();
     var chars : Nat64 = 0;
     var shift : Nat64 = 30;
     while (shift > 0) {
@@ -201,11 +205,11 @@ module {
     var o = (hn + 1).toNat32();
     for (v in data.values()) {
       if (v > 31) Runtime.trap("Bech32.encode: value above 31");
-      chk := step(chk, n64(v));
+      chk := step(chk, n32(v));
       out[o.toNat()] := CHARSET[v.toNat()];
       o +%= 1;
     };
-    putChecksum(out, o, chk, encoding);
+    putChecksum(out, o, chk.toNat64(), encoding);
     ascii(out);
   };
 
@@ -217,41 +221,34 @@ module {
   // character outside the charset, or a wrong checksum.
   public func decode(text : Text) : ?(Text, [Nat8], Encoding) {
     let s = text.encodeUtf8();
-    let n = s.size();
-    if (n > MAX_LENGTH) return null;
-    let n32 = n.toNat32();
+    if (s.size() > MAX_LENGTH) return null;
+    let n = s.size().toNat32();
     var hasLower = false;
     var hasUpper = false;
-    var sep = n32; // the last '1'; n32 if there is none
+    var sep = n; // the last '1'; n if there is none
     var i : Nat32 = 0;
-    while (i < n32) {
+    while (i < n) {
       let c = s[i.toNat()];
       if (c < 33 or c > 126) return null;
-      if (c >= 0x61 and c <= 0x7a) hasLower := true;
-      if (c >= 0x41 and c <= 0x5a) hasUpper := true;
-      if (c == 0x31) sep := i;
+      if (c >= 0x61 and c <= 0x7a) hasLower := true else if (c >= 0x41 and c <= 0x5a) hasUpper := true else if (c == 0x31) sep := i;
       i +%= 1;
     };
     if (hasLower and hasUpper) return null;
-    if (sep == n32 or sep < 1 or sep +% 7 > n32) return null;
-    let hrp = VarArray.repeat<Nat8>(0, sep.toNat());
-    i := 0;
-    while (i < sep) {
-      let c = s[i.toNat()];
-      hrp[i.toNat()] := if (c >= 0x41 and c <= 0x5a) c + 0x20 else c;
-      i +%= 1;
-    };
+    if (sep == n or sep < 1 or sep +% 7 > n) return null;
+    let hrp = VarArray.tabulate<Nat8>(sep.toNat(), func(i) { let c = s[i]; if (c >= 0x41 and c <= 0x5a) c + 0x20 else c });
     var chk = hrpState(hrp.toBlob());
-    let values = VarArray.repeat<Nat8>(0, (n32 -% sep -% 7).toNat());
-    let valuesEnd = n32 -% 6;
+    let values = VarArray.repeat<Nat8>(0, (n -% sep -% 7).toNat());
     i := sep +% 1;
-    var k : Nat32 = 0;
-    while (i < n32) {
-      let v = valueOf(n64(s[i.toNat()]));
-      if (v >= 0x80) return null;
+    while (i < n) {
+      let c = s[i.toNat()];
+      if (c < 0x30) return null; // as in decodeInto; c <= 126 here
+      let x = n64(c);
+      let slot = ((x >> 1) & 0x20) | (x & 0x1f);
+      let w = if (slot < 48) { if (slot < 24) VALUES2 else if (slot < 32) VALUES3 else if (slot < 40) VALUES4 else VALUES5 } else { if (slot < 56) VALUES6 else VALUES7 };
+      let v = ((w >> ((slot & 7) << 3)) & 0xff).toNat32();
+      if (v == 0x80) return null;
       chk := step(chk, v);
-      if (i < valuesEnd) values[k.toNat()] := n8(v);
-      k +%= 1;
+      if (i +% 6 < n) values[(i -% sep -% 1).toNat()] := v.toNat16().toNat8();
       i +%= 1;
     };
     let encoding = if (chk == constant(#bech32)) #bech32 else if (chk == constant(#bech32m)) #bech32m else return null;
@@ -308,13 +305,13 @@ module {
     if (version > 16) Runtime.trap("Bech32.encodeSegwit: version above 16");
     let h = hrp.encodeUtf8();
     let hn = h.size();
-    var chk = hrpState(h);
-    if (chk == BAD_LENGTH) Runtime.trap("Bech32.encode: hrp length");
-    if (chk == BAD_CHARACTER) Runtime.trap("Bech32.encode: hrp character");
+    let state = hrpState(h);
+    if (state == BAD_LENGTH) Runtime.trap("Bech32.encode: hrp length");
+    if (state == BAD_CHARACTER) Runtime.trap("Bech32.encode: hrp character");
     if (offset + length > bytes.size()) Runtime.trap("Bech32.encodeSegwitSlice: out of range");
     let out = VarArray.repeat<Nat8>(0, hn + 2 + (length * 8 + 4) / 5 + 6);
     putHrp(out, h);
-    chk := step(chk, n64(version));
+    var chk = step(state, n32(version)).toNat64();
     out[hn + 1] := CHARSET[version.toNat()];
     var o = (hn + 2).toNat32(); // the next character
     let pn32 = (offset + length).toNat32(); // the program's end
@@ -406,8 +403,8 @@ module {
     if (n > MAX_LENGTH) return null;
     let h = hrp.encodeUtf8();
     let hn = h.size();
-    var chk = hrpState(h);
-    if (chk >= BAD_LENGTH) return null; // no address has this hrp
+    let state = hrpState(h);
+    if (state >= BAD_LENGTH) return null; // no address has this hrp
     // The hrp, the separator, the version, the program, 6 checksum values.
     if (n < hn + 8) return null;
     let m = n - hn - 8 : Nat; // the program's 5-bit values
@@ -437,7 +434,7 @@ module {
     flags |= tv | (0x100 << (cv >> 5));
     let version = tv & 31;
     if (version > 16) return null;
-    chk := step(chk, version);
+    var chk = step(state, version.toNat32()).toNat64();
     i +%= 2;
     let out = VarArray.repeat<Nat8>(0, at + len);
     let len32 = (at + len).toNat32(); // the program's end
