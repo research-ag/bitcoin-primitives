@@ -500,8 +500,13 @@ let HRPS = ["bc", "tb", "bcrt", "bd", "ab", "bcrs", "a", "?", "a1b", "an83charac
 suite(
   "Bech32: the same as the model (main's implementation)",
   func() {
+    // decodeSegwit, and decodeSegwitScript: Script.witness of the same.
     func checkSegwit(h : Text, s : Text) {
-      expect.text(h # " " # s # ": " # showSegwit(Bech32.decodeSegwit(h, s))).equal(h # " " # s # ": " # showSegwit(Model.decodeSegwit(h, s)));
+      let want = Model.decodeSegwit(h, s);
+      expect.text(h # " " # s # ": " # showSegwit(Bech32.decodeSegwit(h, s))).equal(h # " " # s # ": " # showSegwit(want));
+      let script = switch (Bech32.decodeSegwitScript(h, s)) { case (?b) hex(b); case null "null" };
+      let wantScript = switch (want) { case (?(v, p)) hex(Script.witness(v, p)); case null "null" };
+      expect.text(h # " " # s # ": " # script).equal(h # " " # s # ": " # wantScript);
     };
 
     test(
@@ -514,6 +519,9 @@ suite(
                 let p = bytes(n, fill);
                 let a = Bech32.encodeSegwit(hrp, v.toNat8(), p);
                 expect.text(a).equal(Model.encodeSegwit(hrp, v.toNat8(), p));
+                // The same program between other bytes.
+                let around = Array.flatten<Nat8>([[0x51, 0x00, 0xff], p.toArray(), [0x87]]).toBlob();
+                expect.text(Bech32.encodeSegwitSlice(hrp, v.toNat8(), around, 3, n)).equal(a);
                 for (s in [a, a.toUpper()].values()) {
                   for (h in [hrp, "bc", "tb"].values()) checkSegwit(h, s);
                 };

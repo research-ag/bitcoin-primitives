@@ -299,33 +299,38 @@ module {
   // The address of witness `version` (0–16) and `program`: Bech32 for
   // version 0, Bech32m for the others. Traps on a version above 16 and on
   // an hrp `encode` rejects; the program's length isn't checked.
-  public func encodeSegwit(hrp : Text, version : Nat8, program : Blob) : Text {
+  public func encodeSegwit(hrp : Text, version : Nat8, program : Blob) : Text = encodeSegwitSlice(hrp, version, program, 0, program.size());
+
+  // `encodeSegwit` of the `length` bytes of `bytes` from `offset`, without
+  // copying them out first: Address.fromScript passes the output script.
+  // Traps if they aren't all in `bytes`.
+  public func encodeSegwitSlice(hrp : Text, version : Nat8, bytes : Blob, offset : Nat, length : Nat) : Text {
     if (version > 16) Runtime.trap("Bech32.encodeSegwit: version above 16");
     let h = hrp.encodeUtf8();
     let hn = h.size();
     var chk = hrpState(h);
     if (chk == BAD_LENGTH) Runtime.trap("Bech32.encode: hrp length");
     if (chk == BAD_CHARACTER) Runtime.trap("Bech32.encode: hrp character");
-    let pn = program.size();
-    let out = VarArray.repeat<Nat8>(0, hn + 2 + (pn * 8 + 4) / 5 + 6);
+    if (offset + length > bytes.size()) Runtime.trap("Bech32.encodeSegwitSlice: out of range");
+    let out = VarArray.repeat<Nat8>(0, hn + 2 + (length * 8 + 4) / 5 + 6);
     putHrp(out, h);
     chk := step(chk, n64(version));
     out[hn + 1] := CHARSET[version.toNat()];
     var o = (hn + 2).toNat32(); // the next character
-    let pn32 = pn.toNat32();
-    var p : Nat32 = 0; // the next program byte
+    let pn32 = (offset + length).toNat32(); // the program's end
+    var p = offset.toNat32(); // the next program byte
     // Five bytes are eight 5-bit values, the 40 bits of `x` from the top;
     // the last 1 to 4 bytes, zero-padded to five, are 2, 4, 5 or 7.
     while (p < pn32) {
       var x : Nat64 = 0;
       var count : Nat64 = 8;
       if (pn32 -% p >= 5) {
-        x := (program[p.toNat()].toNat16().toNat32().toNat64() << 32) | (program[(p +% 1).toNat()].toNat16().toNat32().toNat64() << 24) | (program[(p +% 2).toNat()].toNat16().toNat32().toNat64() << 16) | (program[(p +% 3).toNat()].toNat16().toNat32().toNat64() << 8) | program[(p +% 4).toNat()].toNat16().toNat32().toNat64();
+        x := (bytes[p.toNat()].toNat16().toNat32().toNat64() << 32) | (bytes[(p +% 1).toNat()].toNat16().toNat32().toNat64() << 24) | (bytes[(p +% 2).toNat()].toNat16().toNat32().toNat64() << 16) | (bytes[(p +% 3).toNat()].toNat16().toNat32().toNat64() << 8) | bytes[(p +% 4).toNat()].toNat16().toNat32().toNat64();
         p +%= 5;
       } else {
         var bits : Nat64 = 0;
         while (p < pn32) {
-          x := (x << 8) | program[p.toNat()].toNat16().toNat32().toNat64();
+          x := (x << 8) | bytes[p.toNat()].toNat16().toNat32().toNat64();
           bits +%= 8;
           p +%= 1;
         };
@@ -373,12 +378,29 @@ module {
   // Bech32m, another hrp, an empty data part, a version above 16, a
   // program under 2 or over 40 bytes, a version-0 program other than 20
   // or 32 bytes, bad padding, or the wrong encoding for the version.
+  public func decodeSegwit(hrp : Text, address : Text) : ?(Nat8, Blob) {
+    let ?(version, out) = decodeInto(hrp, address, 0) else return null;
+    ?(version, out.toBlob());
+  };
+
+  // The output script of the segwit address `decodeSegwit` reads
+  // (`Script.witness` of its version and program), or null: the program is
+  // decoded into the script.
+  public func decodeSegwitScript(hrp : Text, address : Text) : ?Blob {
+    let ?(version, out) = decodeInto(hrp, address, 2) else return null;
+    out[0] := if (version == 0) 0 else 0x50 + version; // OP_0, OP_1 … OP_16
+    out[1] := (out.size() - 2 : Nat).toNat8(); // the push of the program
+    ?out.toBlob();
+  };
+
+  // decodeSegwit's version, and its program from index `at` of an array of
+  // `at` more bytes.
   //
   // The same as `decode`, then `convertBits` of the data after the
   // version, in one pass. No character of the charset is '1', so the
   // separator of a valid address is the one right after `hrp`, and the
   // program's length follows from the address's.
-  public func decodeSegwit(hrp : Text, address : Text) : ?(Nat8, Blob) {
+  func decodeInto(hrp : Text, address : Text, at : Nat) : ?(Nat8, [var Nat8]) {
     let s = address.encodeUtf8();
     let n = s.size();
     if (n > MAX_LENGTH) return null;
@@ -417,9 +439,9 @@ module {
     if (version > 16) return null;
     chk := step(chk, version);
     i +%= 2;
-    let out = VarArray.repeat<Nat8>(0, len);
-    let len32 = len.toNat32();
-    var o : Nat32 = 0; // the next program byte
+    let out = VarArray.repeat<Nat8>(0, at + len);
+    let len32 = (at + len).toNat32(); // the program's end
+    var o = at.toNat32(); // the next program byte
     let n32 = n.toNat32();
     let programEnd = n32 -% 6;
     // The program, then the checksum. The values since the last flush are
@@ -475,7 +497,7 @@ module {
     if (flags & 0xc00 == 0xc00) return null; // mixed case
     if (chk != (if (version == 0) 1 else 0x2bc8_30a3)) return null; // Bech32 for version 0, Bech32m for the others
     if (version == 0 and len != 20 and len != 32) return null;
-    ?(n8(version), out.toBlob());
+    ?(n8(version), out);
   };
 
 };
