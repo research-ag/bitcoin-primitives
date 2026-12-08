@@ -16,7 +16,8 @@ module is pure (no state, no storage), so it fits any canister layout.
   scan that counts inputs and outputs without allocating.
 - **Output scripts** (`Script`): the standard templates (P2PK, P2PKH, P2SH,
   P2WPKH, P2WSH, P2TR, witness programs), `isUnspendable` (Core's
-  `IsUnspendable`, the rule for what enters the UTXO set), and disassembly.
+  `IsUnspendable`, the rule for what enters the UTXO set), disassembly, and
+  a script's last push (a P2SH spend's redeem script).
 - **Addresses** (`Address`, `Base58`, `Bech32`): Base58Check and Bech32(m)
   encoding and decoding (BIP173, BIP350), and output script ↔ address for
   mainnet, testnet, signet and regtest.

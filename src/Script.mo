@@ -130,6 +130,55 @@ module {
   };
 
   // ---------------------------------------------------------------------
+  // Instructions.
+  // ---------------------------------------------------------------------
+
+  // The data of the script's last instruction, if that is a push: what
+  // rust-bitcoin 0.32's `script.instructions().last()` gives as
+  // `Some(Ok(Instruction::PushBytes(data)))`. Null for the empty script,
+  // for one whose last instruction is an opcode (OP_1 to OP_16 and
+  // OP_1NEGATE included: they push a number, not bytes), and for one that
+  // doesn't parse to its end (a push longer than what is left, or an
+  // OP_PUSHDATA1/2/4 whose length bytes are cut off), where rust-bitcoin's
+  // last item is an error. OP_0 pushes the empty data. Pushes need not be
+  // minimal (`instructions`, not `instructions_minimal`).
+  //
+  // A P2SH spend's redeem script is its scriptSig's last push: Esplora's
+  // `inner_redeemscript_asm` (electrs, `get_innerscripts`).
+  public func lastPush(script : Blob) : ?Blob {
+    let n = script.size();
+    var i = 0;
+    // The last push's data, as (start, length); null after an opcode.
+    var last : ?(Nat, Nat) = null;
+    while (i < n) {
+      let op = script[i];
+      i += 1;
+      if (op > 0x4e) {
+        last := null;
+      } else {
+        var len = 0;
+        if (op <= 0x4b) {
+          len := op.toNat();
+        } else {
+          // OP_PUSHDATA1, 2, 4: a little-endian length of 1, 2 or 4 bytes.
+          let k : Nat = if (op == 0x4c) 1 else if (op == 0x4d) 2 else 4;
+          if ((n - i : Nat) < k) return null;
+          var j = k;
+          while (j > 0) { j -= 1; len := len * 256 + script[i + j].toNat() };
+          i += k;
+        };
+        if (len > (n - i : Nat)) return null;
+        last := ?(i, len);
+        i += len;
+      };
+    };
+    switch last {
+      case (?(from, len)) ?Bytes.slice(script, from, len);
+      case null null;
+    };
+  };
+
+  // ---------------------------------------------------------------------
   // Disassembly.
   // ---------------------------------------------------------------------
 
