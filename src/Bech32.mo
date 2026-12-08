@@ -69,8 +69,6 @@ module {
     };
   };
 
-  func n64(b : Nat8) : Nat64 = b.toNat16().toNat32().toNat64();
-
   func n8(x : Nat64) : Nat8 = x.toNat32().toNat16().toNat8();
 
   func n32(b : Nat8) : Nat32 = b.toNat16().toNat32();
@@ -242,7 +240,7 @@ module {
     while (i < n) {
       let c = s[i.toNat()];
       if (c < 0x30) return null; // as in decodeInto; c <= 126 here
-      let x = c.toNat16().toNat32().toNat64(); // not n64(c): a call returning a Nat64 costs about 30 more
+      let x = c.toNat16().toNat32().toNat64(); // inline: a call that returns a Nat64 costs about 30 more
       let slot = ((x >> 1) & 0x20) | (x & 0x1f);
       let w = if (slot < 48) { if (slot < 24) VALUES2 else if (slot < 32) VALUES3 else if (slot < 40) VALUES4 else VALUES5 } else { if (slot < 56) VALUES6 else VALUES7 };
       let v = ((w >> ((slot & 7) << 3)) & 0xff).toNat32();
@@ -429,7 +427,7 @@ module {
       i +%= 1;
     };
     if (s[hn] != 0x31) return null;
-    let cv = n64(s[hn + 1]);
+    let cv = s[hn + 1].toNat16().toNat32().toNat64();
     let tv = valueOf(cv);
     flags |= tv | (0x100 << (cv >> 5));
     let version = tv & 31;
