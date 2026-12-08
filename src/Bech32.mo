@@ -59,8 +59,6 @@ module {
     };
   };
 
-  func n64(b : Nat8) : Nat64 = b.toNat16().toNat32().toNat64();
-
   func n8(x : Nat64) : Nat8 = x.toNat32().toNat16().toNat8();
 
   func n32(b : Nat8) : Nat32 = b.toNat16().toNat32();
@@ -184,7 +182,7 @@ module {
     while (i < n) {
       let c = s[i.toNat()];
       if (c < 0x30) return null; // as in decodeInto; c <= 126 here
-      let x = c.toNat16().toNat32().toNat64(); // not n64(c): a call returning a Nat64 costs about 30 more
+      let x = c.toNat16().toNat32().toNat64(); // inline: a call that returns a Nat64 costs about 30 more
       let slot = ((x >> 1) & 0x20) | (x & 0x1f);
       let w = if (slot < 48) { if (slot < 24) VALUES2 else if (slot < 32) VALUES3 else if (slot < 40) VALUES4 else VALUES5 } else { if (slot < 56) VALUES6 else VALUES7 };
       let v = ((w >> ((slot & 7) << 3)) & 0xff).toNat32();
@@ -252,7 +250,7 @@ module {
     var o = (out.size() - values - 6 : Nat).toNat32(); // the next character
     // The version, then the program's bits five at a time (BIP173's
     // `convertbits` with padding): the low `bits` bits of `acc` are next.
-    var acc = n64(version);
+    var acc = version.toNat16().toNat32().toNat64();
     var bits : Nat64 = 5;
     var p = offset.toNat32();
     let end = (offset + length).toNat32();
