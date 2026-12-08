@@ -9,7 +9,7 @@ license = "MIT"
 [toolchain]
 moc = "2.2.5"
 wasmtime = "51.0.0"
-pocket-ic = "16.1.0"
+pocket-ic = "15.0.0"
 
 [dependencies]
 core = "2.7.2"
