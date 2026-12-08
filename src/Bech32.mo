@@ -247,10 +247,10 @@ module {
   // Traps if they aren't all in `bytes`.
   public func encodeSegwitSlice(hrp : Text, version : Nat8, bytes : Blob, offset : Nat, length : Nat) : Text {
     if (version > 16) Runtime.trap("Bech32.encodeSegwit: version above 16");
+    if (offset + length > bytes.size()) Runtime.trap("Bech32.encodeSegwitSlice: out of range");
     let values = 1 + (length * 8 + 4) / 5;
     let (out, chk0) = start(hrp, values);
     var chk = chk0;
-    if (offset + length > bytes.size()) Runtime.trap("Bech32.encodeSegwitSlice: out of range");
     var o = (out.size() - values - 6 : Nat).toNat32(); // the next character
     // The version, then the program's bits five at a time (BIP173's
     // `convertbits` with padding): the low `bits` bits of `acc` are next.
