@@ -119,7 +119,7 @@ suite(
 );
 
 suite(
-  "Script.witnessProgram",
+  "Script.witnessProgram and Script.witnessVersion",
   func() {
     test(
       "version opcodes and one push of 2 to 40 bytes",
@@ -147,6 +147,9 @@ suite(
           };
           let w = switch (want) { case (?(v, p)) debug_show v # " " # p; case null "null" };
           expect.text(s # ": " # got).equal(s # ": " # w);
+          // witnessVersion: the same version, the program not copied.
+          let version = switch (want) { case (?(v, _)) ?v; case null null };
+          expect.text(s # ": " # debug_show Script.witnessVersion(unhex(s))).equal(s # ": " # debug_show version);
         };
       },
     );
