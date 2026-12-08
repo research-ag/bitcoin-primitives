@@ -5,6 +5,7 @@ import { test; suite; expect } "mo:test";
 import Array "mo:core/Array";
 import Blob "mo:core/Blob";
 import Char "mo:core/Char";
+import Iter "mo:core/Iter";
 import Nat "mo:core/Nat";
 import Nat16 "mo:core/Nat16";
 import Nat32 "mo:core/Nat32";
@@ -81,6 +82,41 @@ func coreEncode(bytes : Blob) : Text {
   out;
 };
 
+// Core's `DecodeBase58` as it is, a digit at a time on base-256 digits:
+// the model that `Base58.decode`, five digits at a time on limbs, must
+// equal. Null on any character outside the alphabet.
+func coreDecode(text : Text) : ?Blob {
+  let alphabet : Blob = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let s = text.encodeUtf8();
+  let n = s.size();
+  var zeroes = 0;
+  while (zeroes < n and s[zeroes] == 0x31) zeroes += 1;
+  let size = (n - zeroes : Nat) * 733 / 1000 + 1;
+  let b256 = VarArray.repeat<Nat8>(0, size);
+  var length = 0;
+  var i = zeroes;
+  while (i < n) {
+    var d = 0;
+    while (d < 58 and alphabet[d] != s[i]) d += 1;
+    if (d == 58) return null;
+    var carry : Nat32 = d.toNat32();
+    var k = 0;
+    var j = size;
+    while ((carry != 0 or k < length) and j > 0) {
+      j -= 1;
+      carry += 58 * b256[j].toNat16().toNat32();
+      b256[j] := (carry % 256).toNat16().toNat8();
+      carry /= 256;
+      k += 1;
+    };
+    length := k;
+    i += 1;
+  };
+  var it = size - length : Nat;
+  while (it < size and b256[it] == 0) it += 1;
+  ?Array.tabulate<Nat8>(zeroes + (size - it : Nat), func(x) = if (x < zeroes) 0 else b256[it + x - zeroes]).toBlob();
+};
+
 suite(
   "Base58",
   func() {
@@ -122,6 +158,52 @@ suite(
               expect.text(hex(b) # ": " # Base58.encode(b)).equal(hex(b) # ": " # coreEncode(b));
               expect.text(shown(Base58.decode(Base58.encode(b)))).equal(hex(b));
             };
+          };
+        };
+      },
+    );
+
+    test(
+      "the same as Core's digit-at-a-time decoding: every length to 90, leading 1s",
+      func() {
+        let alphabet : Blob = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+        var x = 0x1b87_3593;
+        func next() : Nat8 {
+          x := (x * 1_103_515_245 + 12_345) % 2_147_483_648;
+          alphabet[x / 65_536 % 58];
+        };
+        for (len in Nat.range(0, 91)) {
+          for (ones in [0, 1, 3].values()) {
+            for (fill in [0, 1, 2].values()) {
+              let b = Array.tabulate<Nat8>(len, func(i) = if (i < ones) 0x31 else switch fill { case 0 next(); case 1 0x7a; case _ if (i == len - 1) 0x32 else 0x31 }).toBlob();
+              let ?s = b.decodeUtf8() else return assert false;
+              expect.text(s # ": " # shown(Base58.decode(s))).equal(s # ": " # shown(coreDecode(s)));
+            };
+          };
+        };
+      },
+    );
+
+    test(
+      "a character outside the alphabet at any position: null",
+      func() {
+        // 23 characters: a head of 3, then batches of 5; 25: batches only.
+        for (good in ["3QJmV3qfvL9SuYo34YihAf3sRCW", "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "zzzzzzzzzzzzzzzzzzzzzzz", "1111111111111111111111111"].values()) {
+          let g = good.encodeUtf8();
+          assert Base58.decode(good) != null;
+          for (bad in ([0x30, 0x49, 0x4f, 0x6c, 0x20, 0x00, 0x2b, 0x7f, 0x80, 0xff] : [Nat8]).values()) {
+            for (at in Nat.range(0, g.size())) {
+              let t = Array.tabulate<Nat8>(g.size(), func(i) = if (i == at) bad else g[i]).toBlob();
+              switch (t.decodeUtf8()) {
+                case (?s) expect.text(s # ": " # shown(Base58.decode(s))).equal(s # ": null");
+                case null {}; // not UTF-8, so not a Text
+              };
+            };
+          };
+          // A two-byte character (é) at any position.
+          for (at in Nat.range(0, g.size())) {
+            let s = Text.fromIter(good.chars().take(at)) # "é" # Text.fromIter(good.chars().drop(at + 1));
+            expect.text(s # ": " # shown(Base58.decode(s))).equal(s # ": null");
           };
         };
       },
