@@ -87,14 +87,6 @@ module {
     c;
   };
 
-  // The character of 5-bit value `v`.
-  func charOf(v : Nat64) : Nat64 {
-    let w = if (v < 16) { if (v < 8) CHARS0 else CHARS1 } else {
-      if (v < 24) CHARS2 else CHARS3;
-    };
-    (w >> ((v & 7) << 3)) & 0xff;
-  };
-
   // The 5-bit value of character `c`, either case; 0x80 if it isn't in
   // the charset.
   func valueOf(c : Nat64) : Nat64 {
@@ -170,7 +162,11 @@ module {
     var shift : Nat64 = 30;
     while (shift > 0) {
       shift -%= 5;
-      chars := (chars << 8) | charOf((c >> shift) & 31);
+      let v = (c >> shift) & 31;
+      let w = if (v < 16) { if (v < 8) CHARS0 else CHARS1 } else {
+        if (v < 24) CHARS2 else CHARS3;
+      };
+      chars := (chars << 8) | ((w >> ((v & 7) << 3)) & 0xff);
     };
     let (_, _, c0, c1, c2, c3, c4, c5) = Nat64.explode(chars);
     out[at.toNat()] := c0;
