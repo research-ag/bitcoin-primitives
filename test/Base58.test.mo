@@ -4,8 +4,13 @@
 import { test; suite; expect } "mo:test";
 import Array "mo:core/Array";
 import Blob "mo:core/Blob";
+import Char "mo:core/Char";
+import Nat "mo:core/Nat";
+import Nat16 "mo:core/Nat16";
+import Nat32 "mo:core/Nat32";
 import Nat8 "mo:core/Nat8";
 import Text "mo:core/Text";
+import VarArray "mo:core/VarArray";
 
 import Base58 "../src/Base58";
 import Header "../src/Header";
@@ -40,6 +45,42 @@ let CORE : [(Text, Text)] = [
   ("271f35a1", "211112"),
 ];
 
+// Core's `EncodeBase58` as it is, a byte at a time on base-58 digits: the
+// model that `Base58.encode`, four bytes at a time on limbs, must equal.
+func coreEncode(bytes : Blob) : Text {
+  let alphabet : Blob = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let n = bytes.size();
+  var zeroes = 0;
+  while (zeroes < n and bytes[zeroes] == 0) zeroes += 1;
+  let size = (n - zeroes : Nat) * 138 / 100 + 1;
+  let b58 = VarArray.repeat<Nat8>(0, size);
+  var length = 0;
+  var i = zeroes;
+  while (i < n) {
+    var carry : Nat32 = bytes[i].toNat16().toNat32();
+    var k = 0;
+    var j = size;
+    while ((carry != 0 or k < length) and j > 0) {
+      j -= 1;
+      carry += 256 * b58[j].toNat16().toNat32();
+      b58[j] := (carry % 58).toNat16().toNat8();
+      carry /= 58;
+      k += 1;
+    };
+    length := k;
+    i += 1;
+  };
+  var it = size - length : Nat;
+  while (it < size and b58[it] == 0) it += 1;
+  var out = "";
+  for (_ in Nat.range(0, zeroes)) out #= "1";
+  while (it < size) {
+    out #= Text.fromChar(Char.fromNat32(alphabet[b58[it].toNat()].toNat32()));
+    it += 1;
+  };
+  out;
+};
+
 suite(
   "Base58",
   func() {
@@ -63,6 +104,26 @@ suite(
         };
         assert Base58.decode("good") != null;
         expect.text(shown(Base58.decode("skip"))).equal("971a55");
+      },
+    );
+
+    test(
+      "the same as Core's byte-at-a-time encoding: every length to 64, leading zeros, 0xff runs",
+      func() {
+        var x = 0x2545_f491;
+        func next() : Nat8 {
+          x := (x * 1_103_515_245 + 12_345) % 2_147_483_648;
+          (x / 65_536 % 256).toNat8();
+        };
+        for (len in Nat.range(0, 65)) {
+          for (zeros in [0, 1, 3].values()) {
+            for (fill in [0, 1, 2].values()) {
+              let b = Array.tabulate<Nat8>(len, func(i) = if (i < zeros) 0 else switch fill { case 0 next(); case 1 0xff; case _ if (i == len - 1) 1 else 0 }).toBlob();
+              expect.text(hex(b) # ": " # Base58.encode(b)).equal(hex(b) # ": " # coreEncode(b));
+              expect.text(shown(Base58.decode(Base58.encode(b)))).equal(hex(b));
+            };
+          };
+        };
       },
     );
 

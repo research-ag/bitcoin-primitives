@@ -10,6 +10,7 @@ import Nat "mo:core/Nat";
 import Nat8 "mo:core/Nat8";
 import Nat16 "mo:core/Nat16";
 import Nat32 "mo:core/Nat32";
+import Nat64 "mo:core/Nat64";
 import Runtime "mo:core/Runtime";
 import Text "mo:core/Text";
 import VarArray "mo:core/VarArray";
@@ -26,35 +27,69 @@ module {
   // 0x80 and above are rejected before the lookup).
   let DIGIT : Blob = "\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\ff\00\01\02\03\04\05\06\07\08\ff\ff\ff\ff\ff\ff\ff\09\0a\0b\0c\0d\0e\0f\10\ff\11\12\13\14\15\ff\16\17\18\19\1a\1b\1c\1d\1e\1f\20\ff\ff\ff\ff\ff\ff\21\22\23\24\25\26\27\28\29\2a\2b\ff\2c\2d\2e\2f\30\31\32\33\34\35\36\37\38\39\ff\ff\ff\ff\ff";
 
-  // Core's `EncodeBase58`: repeated "b58 = b58 * 256 + byte" on a digit
-  // array, in fixed-width arithmetic.
+  // 58^5: a limb of five base-58 digits.
+  let LIMB : Nat64 = 656_356_768;
+
+  // Core's `EncodeBase58`, its "b58 = b58 * 256 + byte" taken four bytes
+  // at a time on limbs of five digits: the same digits in a tenth of
+  // Core's steps. A limb is under 2^30, so a limb times 2^32 plus a carry
+  // fits in 64 bits.
   public func encode(bytes : Blob) : Text {
     let n = bytes.size();
     var zeroes = 0;
     while (zeroes < n and bytes[zeroes] == 0) zeroes += 1;
-    let size = (n - zeroes : Nat) * 138 / 100 + 1; // log(256) / log(58), rounded up
-    let b58 = VarArray.repeat<Nat8>(0, size);
+    let digits = (n - zeroes : Nat) * 138 / 100 + 1; // log(256) / log(58), rounded up
+    let size = digits / 5 + 1;
+    let limbs = VarArray.repeat<Nat64>(0, size);
     var length = 0;
-    var i = zeroes;
-    while (i < n) {
-      var carry : Nat32 = bytes[i].toNat16().toNat32();
+    // b58 = b58 * scale + word, on the limbs.
+    func step(word : Nat64, scale : Nat64) {
+      var carry = word;
       var k = 0;
       var j = size;
       while ((carry != 0 or k < length) and j > 0) {
         j -= 1;
-        carry += 256 * b58[j].toNat16().toNat32();
-        b58[j] := (carry % 58).toNat16().toNat8();
-        carry /= 58;
+        carry += limbs[j] * scale;
+        limbs[j] := carry % LIMB;
+        carry /= LIMB;
         k += 1;
       };
       length := k;
-      i += 1;
     };
-    var it = size - length : Nat;
-    while (it < size and b58[it] == 0) it += 1;
-    let out = VarArray.repeat<Nat8>(0x31, zeroes + (size - it : Nat)); // '1'
+    // The 1 to 3 bytes over a multiple of 4 first: the number is 0 then,
+    // so the step's scale doesn't matter.
+    var i = zeroes;
+    let head = (n - zeroes : Nat) % 4;
+    if (head > 0) {
+      var word : Nat64 = 0;
+      while (i < zeroes + head) {
+        word := word * 256 + bytes[i].toNat64();
+        i += 1;
+      };
+      step(word, 1);
+    };
+    while (i < n) {
+      step((bytes[i].toNat64() << 24) | (bytes[i + 1].toNat64() << 16) | (bytes[i + 2].toNat64() << 8) | bytes[i + 3].toNat64(), 0x1_0000_0000);
+      i += 4;
+    };
+    // The limbs' digits, most significant first, without leading zeros.
+    let b58 = VarArray.repeat<Nat8>(0, size * 5);
+    var j = 0;
+    while (j < size) {
+      var limb = limbs[j];
+      var t = 5;
+      while (t > 0) {
+        t -= 1;
+        b58[5 * j + t] := (limb % 58).toNat8();
+        limb /= 58;
+      };
+      j += 1;
+    };
+    var it = 0;
+    while (it < b58.size() and b58[it] == 0) it += 1;
+    let out = VarArray.repeat<Nat8>(0x31, zeroes + (b58.size() - it : Nat)); // '1'
     var o = zeroes;
-    while (it < size) {
+    while (it < b58.size()) {
       out[o] := ALPHABET[b58[it].toNat()];
       o += 1;
       it += 1;
