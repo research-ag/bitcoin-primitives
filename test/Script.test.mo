@@ -241,3 +241,49 @@ suite(
     );
   },
 );
+
+suite(
+  "Script.lastPush",
+  func() {
+    test(
+      "the last instruction's data when it is a push",
+      func() {
+        // A P2SH-P2WPKH scriptSig: one push of the redeem script.
+        assert Script.lastPush(unhex("160014" # H20)) == ?unhex("0014" # H20);
+        // A P2SH multisig scriptSig: OP_0, two signatures, the redeem script
+        // (OP_PUSHDATA1, 105 bytes).
+        let redeem = "5221" # "02" # H32 # "21" # "03" # H32 # "21" # "02" # H32 # "53ae";
+        assert unhex(redeem).size() == 105;
+        let sig = "30440220" # H32 # "0220" # H32 # "01"; // 71 bytes
+        let scriptSig = "00" # "47" # sig # "47" # sig # "4c69" # redeem;
+        assert Script.lastPush(unhex(scriptSig)) == ?unhex(redeem);
+        // OP_PUSHDATA2 and OP_PUSHDATA4, little-endian lengths, not minimal.
+        assert Script.lastPush(unhex("4d0300" # "aabbcc")) == ?unhex("aabbcc");
+        assert Script.lastPush(unhex("4e02000000" # "aabb")) == ?unhex("aabb");
+        assert Script.lastPush(unhex("4c01" # "07")) == ?unhex("07");
+        // OP_0 pushes the empty data, last or not.
+        assert Script.lastPush(unhex("00")) == ?"";
+        assert Script.lastPush(unhex("5100")) == ?"";
+        // An opcode after the push: none.
+        assert Script.lastPush(unhex("0101" # "75")) == null;
+      },
+    );
+
+    test(
+      "no push: the empty script, a number opcode last, a script that doesn't parse",
+      func() {
+        assert Script.lastPush("") == null;
+        // OP_1, OP_16, OP_1NEGATE push numbers: opcodes for rust-bitcoin.
+        for (op in ["51", "60", "4f", "0101" # "51"].values()) assert Script.lastPush(unhex(op)) == null;
+        // A push longer than what is left, also after a good push.
+        assert Script.lastPush(unhex("02aa")) == null;
+        assert Script.lastPush(unhex("01aa" # "02bb")) == null;
+        // Length bytes cut off.
+        assert Script.lastPush(unhex("4c")) == null;
+        assert Script.lastPush(unhex("4d01")) == null;
+        assert Script.lastPush(unhex("4e010000")) == null;
+        assert Script.lastPush(unhex("4c02aa")) == null;
+      },
+    );
+  },
+);
