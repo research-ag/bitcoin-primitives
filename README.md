@@ -76,14 +76,15 @@ https://github.com/research-ag/bitcoin-primitives main` prints the latest.
 core = "2.7.2"
 bitcoin-primitives = "https://github.com/research-ag/bitcoin-primitives#main@<commit>"
 sha2 = "0.4.0"
-bitcoin = "https://github.com/research-ag/motoko-bitcoin#upstream-preview@3a9e1f9ab2236f778a7f5de497720b26b5660d12"
+bitcoin = "https://github.com/research-ag/motoko-bitcoin#main@43430a42602f172c0d0c50f835a538ea4fdbca5a"
 ```
 
-`bitcoin` is pinned to research-ag/motoko-bitcoin's `upstream-preview`
-branch: 0.3.1 with its open PRs merged, among them
-[#38](https://github.com/research-ag/motoko-bitcoin/pull/38) (BIP340
-Schnorr) and [#44](https://github.com/research-ag/motoko-bitcoin/pull/44)
-(Bitcoin Core's ECDSA check). None is published yet.
+`bitcoin` is pinned to motoko-bitcoin's `main` after 0.3.1, which adds
+BIP340 Schnorr
+([caffeinelabs/motoko-bitcoin#62](https://github.com/caffeinelabs/motoko-bitcoin/pull/62))
+and Bitcoin Core's ECDSA check
+([#63](https://github.com/caffeinelabs/motoko-bitcoin/pull/63)); it isn't
+released yet.
 
 ```motoko
 import Sha256 "mo:sha2/Sha256";

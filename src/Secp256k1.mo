@@ -1,6 +1,6 @@
 // Signature verification on secp256k1 as Bitcoin's scripts need it, in
 // Motoko, by the `bitcoin` package (motoko-bitcoin, pinned in mops.toml to
-// its upstream-preview branch, which has its PRs #38 and #44):
+// its main after 0.3.1):
 //
 //   - ECDSA as Bitcoin Core's `CPubKey::Verify`, motoko-bitcoin's
 //     `Ecdsa.verifyBitcoin`: a public key in any encoding libsecp256k1
