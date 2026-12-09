@@ -22,7 +22,7 @@ import Dump "Dump";
 
 func unhex(t : Text) : Blob = Header.hexToBlob(t);
 
-let printer = Dump.Printer();
+let printer = Dump.Printer(true);
 func emit(c : Check.Check) = ignore printer.print(c);
 
 func parse(raw : Text) : Tx.Tx {

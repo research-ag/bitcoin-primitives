@@ -1,6 +1,7 @@
 // The check dump format shared by dump-checks.mo and dump-blocks.mo: one
-// check per line, hex fields, Check.verify's verdict last (see
-// block-explorer's verifier/examples/crosscheck.rs). A line longer than
+// check per line, hex fields, the verdict last: Check.verify's, or 1 for a
+// mined block's checks, which must all pass (see block-explorer's
+// verifier/examples/crosscheck.rs). A line longer than
 // 500 characters is split, each piece but the last ending in a backslash.
 
 import Array "mo:core/Array";
@@ -42,8 +43,11 @@ module {
     Debug.print(Text.fromArray(chars.sliceToArray(i, n)));
   };
 
-  // Verifies checks and prints their lines with the verdicts, counting.
-  public class Printer() {
+  // Prints checks with their verdicts, each distinct check once, counting.
+  // With `verify` the verdict is Check.verify's. Without, it is 1, and the
+  // Rust verifier checks it: for a mined block's checks, which must all
+  // pass (dump-blocks.mo).
+  public class Printer(verify : Bool) {
     var count = 0;
     var passing = 0;
     let seen = Map.empty<Text, Bool>();
@@ -54,7 +58,7 @@ module {
       switch (seen.get(Text.compare, l)) {
         case (?ok) ok;
         case null {
-          let ok = Check.verify(c);
+          let ok = not verify or Check.verify(c);
           seen.add(Text.compare, l, ok);
           count += 1;
           if (ok) passing += 1;
@@ -64,7 +68,9 @@ module {
       };
     };
 
-    public func footer() = Debug.print("# " # count.toText() # " checks, " # passing.toText() # " passing");
+    public func footer() = Debug.print(
+      "# " # count.toText() # " checks" # (if verify ", " # passing.toText() # " passing" else ", not verified here")
+    );
   };
 
   public func header(t : Text) = Debug.print("# " # t);

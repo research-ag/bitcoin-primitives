@@ -138,14 +138,21 @@ fit the collecting rule; the test lists those, by index.
 `scripts/` also checks mainnet blocks: `stage-block.py` turns a block from
 `bitcoin-cli getblock <hash> 3` (with its prevouts) into
 `scripts/.blocks/Block.mo` (not checked in), and `dump-blocks.mo` runs
-every input, verifies its checks and dumps them for a cross-check with
-another verifier; `dump-checks.mo` does the same for the vectors' checks.
+every input and dumps its checks, unverified, for another verifier (the
+block explorer's Rust verifier), which must pass them all.
+`dump-checks.mo` dumps the vectors' checks with `Check.verify`'s verdicts,
+failing ones included, for a cross-check with that verifier.
+`sample-checks.py` picks a sample of such dumps' checks and derives
+variants from them, for `test/Check.test.mo`: it verifies them in Motoko
+and reaches every branch of the verifier, with every verdict confirmed by
+the Rust verifier.
 
 ```sh
 mkdir -p scripts/.blocks
 python3 scripts/stage-block.py block.json.gz > scripts/.blocks/Block.mo
 $(mops toolchain bin moc) $(mops sources) -wasi-system-api -o blocks.wasm scripts/dump-blocks.mo
 $(mops toolchain bin wasmtime) blocks.wasm > checks.txt
+python3 scripts/sample-checks.py --dump sample.txt checks-*.txt > test/fixtures/MainnetChecks.mo
 ```
 
 ## License
