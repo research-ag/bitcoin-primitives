@@ -254,6 +254,20 @@ suite(
         };
       },
     );
+    test(
+      "Check.verify takes 32-byte messages only",
+      func() {
+        var other = 0;
+        for (t in V.BIP340.values()) {
+          let c = #schnorr { key = unhex(t.key); sighash = unhex(t.msg); sig = unhex(t.sig) };
+          let size = t.msg.size() / 2;
+          if (size != 32) other += 1;
+          expect.bool(Check.verify(c)).equal(t.valid and size == 32);
+        };
+        // The vectors with 0, 1, 17 and 100-byte messages, all valid.
+        expect.nat(other).equal(4);
+      },
+    );
   },
 );
 

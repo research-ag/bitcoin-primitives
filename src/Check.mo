@@ -8,7 +8,8 @@
 //     without its hash-type byte. Verified as Core's `CPubKey::Verify`:
 //     lax DER, S normalized.
 //   - #schnorr: a 32-byte x-only key, the BIP341 signature hash, and the
-//     64-byte signature without its hash-type byte. BIP340.
+//     64-byte signature without its hash-type byte. BIP340, on a 32-byte
+//     hash: a hash of any other size fails, as in Core.
 //   - #multisig: legacy `OP_CHECKMULTISIG`, as one unit, since which key a
 //     signature belongs to depends on earlier results. The keys and the
 //     signatures in stack order, each signature with its own hash. The
@@ -44,7 +45,9 @@ module {
   public func verify(c : Check) : Bool {
     switch c {
       case (#ecdsa { key; sighash; sig }) Secp256k1.verifyEcdsa(key, sighash, sig);
-      case (#schnorr { key; sighash; sig }) Secp256k1.verifySchnorr(key, sighash, sig);
+      // A signature hash is 32 bytes (Core's `XOnlyPubKey::VerifySchnorr`
+      // takes a uint256); BIP340 itself allows any message size.
+      case (#schnorr { key; sighash; sig }) sighash.size() == 32 and Secp256k1.verifySchnorr(key, sighash, sig);
       case (#multisig { keys; sigs }) matchInOrder(keys, sigs);
       case (#taptweak { internal; tweak; output; odd }) Secp256k1.checkTapTweak(internal, tweak, output, odd);
     };
