@@ -4,9 +4,14 @@
 // standard flags and counts the inputs they reject (information, not a
 // failure).
 //
-// Prints every distinct check (Dump.mo's format) with the verdict 1: a
-// mined block's checks must all pass, and the Rust verifier's crosscheck
-// verifies them. They aren't verified here. Motoko collects garbage only
+// Prints every distinct check (Dump.mo's format) with the verdict 1, an
+// expectation rather than a verdict: the block explorer's Rust verifier
+// verifies them (its crosscheck, below), and the block is checked only when
+// that passes. A disagreement there is a verifier bug, or a check that
+// fails in a valid block: without NULLFAIL a script may discard a CHECKSIG
+// result (`CHECKSIG DROP 1`), and the interpreter assumes a non-empty
+// signature passes. Either needs a look; neither has occurred in blocks
+// 450,000, 700,000, 900,000 and 979,340. The checks aren't verified here. Motoko collects garbage only
 // between messages, so a WASI run keeps every allocation until it exits,
 // and a block's thousands of checks (3.5 MiB each for ECDSA) took over
 // 15 GB. Check.verify is tested on single transactions (test/) and on
@@ -16,7 +21,8 @@
 //   mkdir -p scripts/.blocks
 //   python3 scripts/stage-block.py block.json.gz > scripts/.blocks/Block.mo
 //   moc $(mops sources) -wasi-system-api -o blocks.wasm scripts/dump-blocks.mo
-//   wasmtime blocks.wasm > checks-block.txt
+//   wasmtime blocks.wasm > checks-<height>.txt
+//   (block-explorer/verifier) cargo run --release --example crosscheck -- checks-<height>.txt
 
 import Array "mo:core/Array";
 import Debug "mo:core/Debug";

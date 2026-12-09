@@ -140,7 +140,10 @@ fit the collecting rule; the test lists those, by index.
 `bitcoin-cli getblock <hash> 3` (with its prevouts) into
 `scripts/.blocks/Block.mo` (not checked in), and `dump-blocks.mo` runs
 every input and dumps its checks, unverified, for another verifier (the
-block explorer's Rust verifier), which must pass them all.
+block explorer's Rust verifier), which must pass them all. A check it
+fails is either a verifier bug or a check that really fails in a valid
+block, which a script may allow without NULLFAIL by discarding a CHECKSIG
+result; `dump-blocks.mo` has the details.
 `dump-checks.mo` dumps the vectors' checks with `Check.verify`'s verdicts,
 failing ones included, for a cross-check with that verifier.
 `sample-checks.py` picks a sample of such dumps' checks and derives
@@ -148,12 +151,29 @@ variants from them, for `test/Check.test.mo`: it verifies them in Motoko
 and reaches every branch of the verifier, with every verdict confirmed by
 the Rust verifier.
 
+For each block, with H its height:
+
 ```sh
 mkdir -p scripts/.blocks
-python3 scripts/stage-block.py block.json.gz > scripts/.blocks/Block.mo
+python3 scripts/stage-block.py block-H.json.gz > scripts/.blocks/Block.mo
 $(mops toolchain bin moc) $(mops sources) -wasi-system-api -o blocks.wasm scripts/dump-blocks.mo
-$(mops toolchain bin wasmtime) blocks.wasm > checks.txt
-python3 scripts/sample-checks.py --dump sample.txt checks-*.txt > test/fixtures/MainnetChecks.mo
+$(mops toolchain bin wasmtime) blocks.wasm > checks-H.txt
+```
+
+then, in the block explorer's `verifier/`, check every one (it must exit
+0):
+
+```sh
+cargo run --release --example crosscheck -- checks-H.txt
+```
+
+The fixture comes from blocks 450,000, 900,000 and 979,340. To regenerate
+it, write it to a temporary file, check the sample's verdicts with the
+crosscheck as above, and only then replace the fixture:
+
+```sh
+python3 scripts/sample-checks.py --dump sample.txt checks-450000.txt checks-900000.txt checks-979340.txt > MainnetChecks.mo.new
+mv MainnetChecks.mo.new test/fixtures/MainnetChecks.mo
 ```
 
 ## License

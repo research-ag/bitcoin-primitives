@@ -44,9 +44,10 @@ module {
   };
 
   // Prints checks with their verdicts, each distinct check once, counting.
-  // With `verify` the verdict is Check.verify's. Without, it is 1, and the
-  // Rust verifier checks it: for a mined block's checks, which must all
-  // pass (dump-blocks.mo).
+  // With `verify` the verdict is Check.verify's. Without, it is 1, the
+  // expectation for a mined block's checks (dump-blocks.mo), which the Rust
+  // verifier's crosscheck checks; a check that fails there is examined, not
+  // assumed to be a verifier bug (see dump-blocks.mo).
   public class Printer(verify : Bool) {
     var count = 0;
     var passing = 0;

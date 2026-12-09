@@ -7,8 +7,9 @@ fixture for test/Check.test.mo, and with --dump the same cases in Dump.mo's
 format for the block explorer's Rust crosscheck, which must agree with
 every verdict (they come from libsecp256k1, not from this script).
 
-    python3 scripts/sample-checks.py --dump sample.txt checks-*.txt > test/fixtures/MainnetChecks.mo
+    python3 scripts/sample-checks.py --dump sample.txt checks-450000.txt checks-900000.txt checks-979340.txt > MainnetChecks.mo.new
     (block-explorer/verifier) cargo run --release --example crosscheck -- sample.txt
+    mv MainnetChecks.mo.new test/fixtures/MainnetChecks.mo
 
 The picks are the first matching checks in file order, so the same dumps
 give the same fixture.
@@ -257,10 +258,11 @@ def main():
         if base is None:
             base = (key, sh, sig)
 
-    # ECDSA variants of the first pick (key 02, low S).
+    # ECDSA variants of the first pick (key 02). Consensus allows a high S
+    # on mainnet, so the variants start from the low one, n - S if need be.
     key, sh, sig = base
     r, s, _, _ = der_parse(sig)
-    assert s <= N // 2
+    s = min(s, N - s)
     q = point(key)
     unc = b"\x04" + q[0].to_bytes(32, "big") + q[1].to_bytes(32, "big")
     hyb = bytes([6 + q[1] % 2]) + unc[1:]
@@ -312,25 +314,42 @@ def main():
             ik += 1
         return keys, sigs, out
 
+    def match_in_order(keys, sigs):
+        """Core's CHECKMULTISIG matching, as Check.verify runs it."""
+        isig = ikey = 0
+        while isig < len(sigs):
+            if len(sigs) - isig > len(keys) - ikey:
+                return False
+            if ecdsa_ok(keys[ikey], *sigs[isig]):
+                isig += 1
+            ikey += 1
+        return True
+
     def unit(f, cond):
         """Whether `cond` holds for the unit's (signatures, keys) counts."""
         count = lambda t: 0 if t == "-" else len(t.split(","))
         return cond(count(f[1]), count(f[0]))
 
-    in_order = skip = None
+    # in_order: the first unit whose signatures match the first keys; two: the
+    # first such with two signatures or more, for the swapped case (swapping
+    # one signature changes nothing).
+    in_order = two = skip = None
     for idx, (h, k, f) in enumerate(checks):
         if k != "multisig" or not unit(f, lambda m, n: 0 < m < n):
             continue
         keys, sigs, at = matched(f)
-        if at == list(range(len(sigs))) and in_order is None:
-            in_order = (h, keys, sigs)
+        if at == list(range(len(sigs))):
+            if in_order is None:
+                in_order = (h, keys, sigs)
+            if two is None and len(sigs) >= 2:
+                two = (h, keys, sigs)
         if at != list(range(len(sigs))) and skip is None:
             skip = (h, keys, sigs, at)
-        if in_order and skip:
+        if in_order and two and skip:
             break
     h, f = first("multisig", lambda f: unit(f, lambda m, n: m == n and m > 0))
     full = (h,) + matched(f)[:2]
-    assert in_order and skip, "no multisig unit with the keys matched in order, or with one skipped"
+    assert in_order and two and skip, "no multisig unit with the keys matched in order, with two signatures, or with one skipped"
     h, keys, sigs = in_order
     cs.multisig("mainnet %s: multisig %d-of-%d, the first keys signing" % (h, len(sigs), len(keys)), keys, sigs, True)
     sh_, skeys, ssigs, at = skip
@@ -338,9 +357,14 @@ def main():
         sh_, len(ssigs), len(skeys), "+".join(str(a + 1) for a in at)), skeys, ssigs, True)
     h, fkeys, fsigs = full
     cs.multisig("mainnet %s: multisig %d-of-%d" % (h, len(fsigs), len(fkeys)), fkeys, fsigs, True)
-    cs.multisig("multisig, the signatures swapped: too many fail", keys, sigs[::-1], False)
+    cs.multisig("multisig, the signatures swapped: too many fail", two[1], two[2][::-1], False)
     cs.multisig("multisig, no signatures (0-of-n)", keys, [], True)
     cs.multisig("multisig, an empty signature", keys, sigs[:-1] + [(b"", b"")], False)
+
+    # Every multisig verdict as Core's matching gives it.
+    for name, kind, f, v in cs.cases:
+        if kind == "multisig":
+            assert match_in_order(f["keys"], f["sigs"]) == v, name
 
     if dump_path:
         open(dump_path, "w").write(cs.dump())
