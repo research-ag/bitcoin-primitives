@@ -8,6 +8,7 @@
 // Rust verifier's crosscheck), then a summary per input kind; traps on any
 // input that fails.
 //
+//   mkdir -p scripts/.blocks
 //   python3 scripts/stage-block.py block.json.gz > scripts/.blocks/Block.mo
 //   moc $(mops sources) -wasi-system-api -o blocks.wasm scripts/dump-blocks.mo
 //   wasmtime blocks.wasm > checks-block.txt

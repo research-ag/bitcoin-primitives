@@ -12,8 +12,10 @@ Inputs (paths as arguments, nothing fetched here):
 What it does is what Core's harnesses do before calling VerifyScript:
 parse the ASM, build the crediting and spending transactions
 (script_tests.cpp), map prevouts to inputs (transaction_tests.cpp), and
-derive the flag combinations each harness runs. The expected results are
-Core's; nothing here verifies a script or a signature.
+derive flag runs from each harness's rules: transaction_tests.cpp's in
+full, and a fixed selection of script_tests.cpp's DoTest variations,
+which are random there. The expected results are Core's; nothing here
+verifies a script or a signature.
 """
 
 import csv
@@ -477,11 +479,12 @@ def main():
     w("// scripts/script-vectors.py; do not edit by hand.")
     w("//")
     w("// - SCRIPT_TESTS: Bitcoin Core v31.3's src/test/data/script_tests.json,")
-    w("//   as script_tests.cpp's DoTest runs them: the spending transaction")
+    w("//   with script_tests.cpp's DoTest setup: the spending transaction")
     w("//   (crediting transaction's txid as its prevout), the spent output,")
     w("//   the flags (CLEANSTACK adds P2SH and WITNESS), Core's expected error,")
-    w("//   and flag variations that keep the result (a passing test without")
-    w("//   each single flag and without all; a failing one with each added).")
+    w("//   and a fixed selection of the flag variations DoTest draws at random,")
+    w("//   each keeping the result: a passing test without each single flag and")
+    w("//   without all, a failing one with each added.")
     w("// - TX_VALID / TX_INVALID: tx_valid.json and tx_invalid.json with the")
     w("//   spent outputs in input order and transaction_tests.cpp's runs:")
     w("//   (flags, expected valid). The first run is the main one. Entries")

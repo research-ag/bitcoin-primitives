@@ -2,11 +2,12 @@
 // scripts/script-vectors.py; do not edit by hand.
 //
 // - SCRIPT_TESTS: Bitcoin Core v31.3's src/test/data/script_tests.json,
-//   as script_tests.cpp's DoTest runs them: the spending transaction
+//   with script_tests.cpp's DoTest setup: the spending transaction
 //   (crediting transaction's txid as its prevout), the spent output,
 //   the flags (CLEANSTACK adds P2SH and WITNESS), Core's expected error,
-//   and flag variations that keep the result (a passing test without
-//   each single flag and without all; a failing one with each added).
+//   and a fixed selection of the flag variations DoTest draws at random,
+//   each keeping the result: a passing test without each single flag and
+//   without all, a failing one with each added.
 // - TX_VALID / TX_INVALID: tx_valid.json and tx_invalid.json with the
 //   spent outputs in input order and transaction_tests.cpp's runs:
 //   (flags, expected valid). The first run is the main one. Entries

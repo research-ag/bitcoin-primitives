@@ -67,6 +67,10 @@ module {
     var hashPrevouts : ?Blob;
     var hashSequence : ?Blob;
     var hashOutputs : ?Blob;
+    // SHA256 of one output (SIGHASH_SINGLE) with its index, for the
+    // last input that asked: an input's checks run together, so each
+    // input hashes its output once (Core's `m_output_hash`).
+    var singleOutput : ?(Nat, Blob);
   };
 
   public func le32(x : Nat32) : Blob {
@@ -132,6 +136,7 @@ module {
       var hashPrevouts = null;
       var hashSequence = null;
       var hashOutputs = null;
+      var singleOutput = null;
     };
   };
 
@@ -139,6 +144,17 @@ module {
     let d = Sha256.new();
     for (p in parts.values()) d.writeBlob(p);
     d.sum();
+  };
+
+  // SHA256 of output `nIn`, which must exist.
+  func singleOutputSha(c : Cache, nIn : Nat) : Blob {
+    switch (c.singleOutput) {
+      case (?(i, h)) { if (i == nIn) return h };
+      case null {};
+    };
+    let h = sha256([c.outputs[nIn]]);
+    c.singleOutput := ?(nIn, h);
+    h;
   };
 
   func once(get : () -> ?Blob, set : Blob -> (), compute : () -> Blob) : Blob {
@@ -343,9 +359,7 @@ module {
     let outputsHash = if (base != SINGLE and base != NONE) {
       hashOutputs(c);
     } else if (base == SINGLE and nIn < tx.outputs.size()) {
-      let o = Sha256.new();
-      o.writeBlob(c.outputs[nIn]);
-      o.sumDouble();
+      sha256([singleOutputSha(c, nIn)]);
     } else ZERO32;
     d.writeBlob(outputsHash);
     d.writeBlob(c.locktime);
@@ -399,7 +413,7 @@ module {
     };
     switch annexHash { case (?h) d.writeBlob(h); case null {} };
     if (outputType == 3) {
-      d.writeBlob(sha256([c.outputs[nIn]]));
+      d.writeBlob(singleOutputSha(c, nIn));
     };
     switch ext {
       case (?{ leafHash; codesepPos }) {

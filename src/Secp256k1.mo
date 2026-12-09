@@ -13,9 +13,9 @@
 // No function traps on any input: a malformed key, signature or hash
 // gives `false`.
 //
-// Cost (moc 2.2.8, wasm-opt -O3): an ECDSA check about 48M instructions
-// with an uncompressed key, plus about 7M to decompress a compressed one;
-// see bench/secp256k1.bench.mo.
+// Cost (moc 2.2.8, wasm-opt -O3): an ECDSA check about 47M instructions
+// with an uncompressed key, plus about 5M to decompress a compressed one;
+// a Schnorr check about 52M. See bench/checks.bench.mo.
 
 import Nat64 "mo:core/Nat64";
 import Nat8 "mo:core/Nat8";
@@ -41,7 +41,7 @@ module {
   let CHALLENGE_TAG : Blob = "\7b\b5\2d\7a\9f\ef\58\32\3e\b1\bf\7a\40\7d\b3\82\d2\f3\f2\d8\1b\b1\22\4f\49\fe\51\8f\6d\48\d3\7c\7b\b5\2d\7a\9f\ef\58\32\3e\b1\bf\7a\40\7d\b3\82\d2\f3\f2\d8\1b\b1\22\4f\49\fe\51\8f\6d\48\d3\7c";
 
   // The 32 bytes of `b` at `offset`, big-endian. `b` must hold them.
-  public func be256(b : Blob, offset : Nat) : Nat {
+  func be256(b : Blob, offset : Nat) : Nat {
     var x : Nat64 = 0;
     var acc : Nat = 0;
     // Four 64-bit limbs, most significant first.
@@ -208,8 +208,15 @@ module {
   // takes it, `hash` 32 bytes (the signature hash), `sig` DER without the
   // hash type byte, parsed laxly. A high S is accepted (Core normalizes it
   // first); LOW_S is a script flag, not part of the check.
+  //
+  // A signature over MAX_SIG_SIZE bytes fails. No script can pass one:
+  // a push or a witness item holds at most 520 bytes (Core's
+  // MAX_SCRIPT_ELEMENT_SIZE), the hash type byte included. The bound
+  // keeps a verifier's work per check constant whatever its input.
+  public let MAX_SIG_SIZE = 519;
+
   public func verifyEcdsa(key : Blob, hash : Blob, sig : Blob) : Bool {
-    if (hash.size() != 32) return false;
+    if (hash.size() != 32 or sig.size() > MAX_SIG_SIZE) return false;
     let ?(px, py) = parsePubKey(key) else return false;
     let ?(r, s0) = parseDerLax(sig) else return false;
     if (r == 0 or s0 == 0) return false;

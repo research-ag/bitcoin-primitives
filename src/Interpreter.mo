@@ -14,7 +14,10 @@
 // collected passes. Without NULLFAIL, a script can be valid only because
 // a non-empty signature fails (`<sig> <key> CHECKSIG NOT`); the
 // interpreter then says invalid where Core says valid. Outside tapscript
-// that is consensus-valid but not standard.
+// that is consensus-valid but not standard. The same holds, without
+// NULLFAIL, for a CHECKMULTISIG whose signatures are non-empty and then
+// empty (2-of-2, the first matching, the second empty, then NOT): its unit
+// is collected and can't pass, where Core's CHECKMULTISIG returns false.
 //
 // Two checks have a shape of their own (see `Check`):
 //   - legacy OP_CHECKMULTISIG goes as one unit: which key a signature
@@ -1226,9 +1229,14 @@ module {
   // ---------------------------------------------------------------------
 
   // Core's `VerifyScript` for input `nIn`, collecting its checks into
-  // `out`. #ok: valid iff every check collected passes.
+  // `out`. #ok: valid iff every check collected passes. `ctx.spent` must
+  // hold one output per input ("SPENT_OUTPUTS_MISMATCH"), and `nIn` must
+  // be an input ("TX_INDEX").
   public func verifyInput(ctx : Context, nIn : Nat, flags : Flags, out : List.List<Check.Check>) : Result.Result<(), Text> {
     let tx = ctx.tx;
+    // As libbitcoinconsensus named them.
+    if (nIn >= tx.inputs.size()) return #err "TX_INDEX";
+    if (ctx.spent.size() != tx.inputs.size()) return #err "SPENT_OUTPUTS_MISMATCH";
     let input = tx.inputs[nIn];
     let scriptSig = input.scriptSig;
     let prevout = ctx.spent[nIn];

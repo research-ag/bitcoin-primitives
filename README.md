@@ -135,6 +135,7 @@ every input, verifies its checks and dumps them for a cross-check with
 another verifier; `dump-checks.mo` does the same for the vectors' checks.
 
 ```sh
+mkdir -p scripts/.blocks
 python3 scripts/stage-block.py block.json.gz > scripts/.blocks/Block.mo
 $(mops toolchain bin moc) $(mops sources) -wasi-system-api -o blocks.wasm scripts/dump-blocks.mo
 $(mops toolchain bin wasmtime) blocks.wasm > checks.txt

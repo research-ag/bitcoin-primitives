@@ -320,3 +320,27 @@ suite(
     );
   },
 );
+
+suite(
+  "The caller's errors",
+  func() {
+    test(
+      "spent outputs that don't match the inputs, an input that isn't there",
+      func() {
+        // A tx_valid.json entry with two inputs.
+        let ?t = V.TX_VALID.find(func(t : V.TxTest) : Bool = t.spent.size() == 2) else Runtime.trap("no two-input vector");
+        let tx = parse(t.tx);
+        let spent = outputs(t.spent);
+        switch (Interpreter.verifyTx(tx, [spent[0]], Interpreter.MANDATORY)) {
+          case (#err(0, e)) expect.text(e).equal("SPENT_OUTPUTS_MISMATCH");
+          case _ expect.bool(false).equal(true);
+        };
+        let out = List.empty<Check.Check>();
+        switch (Interpreter.verifyInput(Interpreter.context(tx, spent), 2, Interpreter.MANDATORY, out)) {
+          case (#err e) expect.text(e).equal("TX_INDEX");
+          case (#ok) expect.bool(false).equal(true);
+        };
+      },
+    );
+  },
+);

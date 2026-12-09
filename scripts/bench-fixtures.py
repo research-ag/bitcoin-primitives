@@ -33,7 +33,10 @@ def main():
     txs = {}
     uncompressed = None
     for path in sys.argv[1:]:
-        block = json.loads(gzip.open(path).read(), parse_float=Decimal)["result"]
+        block = json.loads(gzip.open(path).read(), parse_float=Decimal)
+        # `bitcoin-cli` prints the block; a JSON-RPC reply wraps it.
+        if "result" in block:
+            block = block["result"]
         for tx in block["tx"][1:]:
             txs[tx["txid"]] = (block["height"], tx)
             if uncompressed is None and len(tx["vin"]) >= 2 and all(
